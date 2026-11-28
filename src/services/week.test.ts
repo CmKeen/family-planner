@@ -11,6 +11,9 @@ import {
   acceptAlternative,
   addComment,
   autoLock,
+  clearBusyEvening,
+  getPendingDecisions,
+  setBusyEvening,
   createDraft,
   dismissAlternative,
   getActiveWeekId,
@@ -250,5 +253,56 @@ describe('getActiveWeekId', () => {
     expect(await getActiveWeekId(db, new Date('2026-12-06T18:00:00Z'), fam.kid1)).toBe(week.id);
     expect(await getActiveWeekId(db, new Date('2026-12-09T12:00:00Z'), fam.kid1)).toBe(week.id);
     expect(await getActiveWeekId(db, new Date('2026-12-15T12:00:00Z'), fam.kid1)).toBeNull();
+  });
+});
+
+describe('review fixes: week lifecycle', () => {
+  it('createDraft repairs a week left without meals', async () => {
+    const [w] = await db.insert(weeks).values({ startDate: WEEK, status: 'open', deadlineAt: new Date('2026-12-06T17:00:00Z') }).returning();
+    const week = await createDraft(db, ai, WEEK, NOW);
+    expect(week.id).toBe(w.id);
+    expect(await mealsOf(w.id)).toHaveLength(10);
+  });
+
+  it('releaseWeek reports whether it changed anything and pushes a passed deadline', async () => {
+    await updateSettings(db, { bossPreview: true });
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const late = new Date('2026-12-06T20:00:00Z');
+    expect(await releaseWeek(db, week.id, late)).toBe(true);
+    expect(await releaseWeek(db, week.id, late)).toBe(false);
+    const [w] = await db.select().from(weeks);
+    expect(w.deadlineAt.toISOString()).toBe('2026-12-07T20:00:00.000Z');
+  });
+
+  it('refuses reactions once the deadline has passed', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    const after = new Date('2026-12-06T17:00:01Z');
+    await expect(vote(db, m.id, fam.kid1.id, 'up', after)).rejects.toBeInstanceOf(WeekLockedError);
+    await expect(addComment(db, m.id, fam.kid1.id, 'comment', 'hey', after)).rejects.toBeInstanceOf(WeekLockedError);
+  });
+
+  it('a busy evening marked after the draft turns that dinner quick (unlocked weeks only)', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const affected = await setBusyEvening(db, '2026-12-08', 'Foot', fam.mum.id);
+    const m = await mealAt(week.id, '2026-12-08', 'dinner');
+    expect(m.kind).toBe('quick');
+    expect(affected).toEqual([m.id]);
+    await clearBusyEvening(db, '2026-12-08');
+    expect((await mealAt(week.id, '2026-12-08', 'dinner')).kind).toBe('normal');
+    await lockWeek(db, week.id, fam.mum.id);
+    expect(await setBusyEvening(db, '2026-12-09', null, fam.mum.id)).toEqual([]);
+    expect((await mealAt(week.id, '2026-12-09', 'dinner')).kind).toBe('normal');
+  });
+
+  it('lists pending decisions of the current locked week besides the voting week', async () => {
+    const current = await createDraft(db, ai, '2026-11-30', new Date('2026-11-27T17:00:00Z'));
+    await lockWeek(db, current.id, fam.mum.id);
+    const m = await mealAt(current.id, '2026-12-06', 'dinner');
+    await declareAbsence(db, fam.kid1.id, '2026-12-06', 'dinner');
+    await refreshAlternative(db, ai, m.id);
+    await createDraft(db, ai, WEEK, NOW);
+    const pending = await getPendingDecisions(db, NOW);
+    expect(pending.map((p) => p.mealId)).toEqual([m.id]);
   });
 });

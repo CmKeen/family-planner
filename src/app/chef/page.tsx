@@ -8,7 +8,7 @@ import { formatDeadline, formatShortDate, SLOT_FR } from '@/domain/format';
 import { fitsSlot } from '@/domain/planner';
 import { loadCatalog } from '@/services/catalogue';
 import { getCurrentMember } from '@/services/identity';
-import { getActiveWeekId, getWeekView, NOBODY_HOME } from '@/services/week';
+import { getActiveWeekId, getPendingDecisions, getWeekView, NOBODY_HOME, type WeekMealView } from '@/services/week';
 import { ChangeDish, DecisionButtons, WeekButtons } from './ChefControls';
 import { GenerateDraftButton } from './GenerateDraftButton';
 
@@ -47,7 +47,16 @@ async function Chef() {
   const view = await getWeekView(db, weekId, me.id);
   const { week } = view;
   const catalog = await loadCatalog(db, { forDate: week.startDate });
-  const decisions = view.meals.filter((m) => m.alternative || m.meal.alternativeReason?.startsWith(NOBODY_HOME));
+  const isDecision = (m: WeekMealView) => !!m.alternative || !!m.meal.alternativeReason?.startsWith(NOBODY_HOME);
+  // Decisions from another week too (e.g. this week's meals after next week's draft exists).
+  const pending = await getPendingDecisions(db, now);
+  const otherWeekIds = [...new Set(pending.map((p) => p.weekId).filter((id) => id !== week.id))];
+  const otherViews = await Promise.all(otherWeekIds.map((id) => getWeekView(db, id, me.id)));
+  const pendingIds = new Set(pending.map((p) => p.mealId));
+  const decisions = [
+    ...otherViews.flatMap((v) => v.meals.filter((m) => pendingIds.has(m.meal.id) && isDecision(m))),
+    ...view.meals.filter(isDecision),
+  ];
   const total = view.meals.filter((m) => m.dish).length;
 
   return (

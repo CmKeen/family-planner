@@ -186,7 +186,12 @@ export function planWeek(input: PlanInput): PlanAssignment[] {
 export function validatePlan(input: PlanInput, plan: PlanAssignment[]): { ok: true } | { ok: false; errors: string[] } {
   const errors: string[] = [];
   const byId = new Map(input.catalog.map((c) => [c.id, c]));
-  const planned = new Map(plan.map((p) => [key(p), p]));
+  const planned = new Map<string, PlanAssignment>();
+  for (const p of plan) {
+    if (planned.has(key(p))) errors.push(`Repas en double le ${p.date} (${p.slot})`);
+    else planned.set(key(p), p);
+  }
+  const usedIds = new Set(plan.map((p) => p.dishId).filter((x): x is string => !!x));
   const seen = new Set<string>();
   let discoveryCount = 0;
 
@@ -202,8 +207,9 @@ export function validatePlan(input: PlanInput, plan: PlanAssignment[]): { ok: tr
       continue;
     }
     if (p.dishId === null) {
-      const possible = input.catalog.some((c) => fitsSlot(c, slot) && !seen.has(c.id));
-      if (possible && !p.emptyReason) errors.push(`Repas vide sans raison le ${where}`);
+      // Empty is only acceptable when no unused dish could fill the slot.
+      const possible = input.catalog.some((c) => fitsSlot(c, slot) && !usedIds.has(c.id));
+      if (possible) errors.push(`Repas laissé vide alors qu'un plat convient le ${where}`);
       continue;
     }
     const dish = byId.get(p.dishId);

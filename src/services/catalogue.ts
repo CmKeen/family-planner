@@ -42,6 +42,7 @@ async function insertEnriched(
       status: opts.status,
       source: opts.source,
       adaptationNote: e.adaptation.changed ? e.adaptation.note : null,
+      needsReview: e.needsReview ?? false,
       recipeUrl: opts.status === 'discovery' ? marmitonSearchUrl(e.name) : null,
       photoUrl: await photos(e.name),
       createdBy: opts.createdBy,
@@ -77,8 +78,13 @@ export async function addDishesByName(
       rejected.push({ name, reason: e.rejected.reason });
       continue;
     }
-    // Keep the family's own wording unless the dish had to be adapted.
+    // Keep the family's own wording unless the dish had to be adapted, and check what is actually stored.
     const finalName = e.adaptation.changed ? e.name : name;
+    const check = checkKosher({ ...e, name: finalName }, rules);
+    if (!check.ok) {
+      rejected.push({ name, reason: check.violations.map(describeViolation).join(' · ') });
+      continue;
+    }
     const row = await insertEnriched(db, { ...e, name: finalName }, { ...opts, source: 'manual' }, photos);
     if (row) added.push(row);
     else duplicates.push(name);
@@ -131,13 +137,22 @@ export async function updateDish(db: Db, dishId: string, patch: DishPatch): Prom
   const next = { ...current, ...patch };
   const check = checkKosher(next, await kosherRules(db));
   if (!check.ok) throw new KosherError(check.violations.map(describeViolation).join(' · '));
-  const [row] = await db.update(dishes).set(patch).where(eq(dishes.id, dishId)).returning();
+  // A boss edit counts as the review of a dish the AI could not describe.
+  const [row] = await db.update(dishes).set({ ...patch, needsReview: false }).where(eq(dishes.id, dishId)).returning();
   return row;
 }
 
 /** Active dishes with everyone's opinions and when each was last eaten (locked weeks, before `forDate`). */
 export async function loadCatalog(db: Db, opts: { forDate: string }): Promise<CatalogDish[]> {
-  const rows = await db.select().from(dishes).where(ne(dishes.status, 'archived')).orderBy(dishes.createdAt, dishes.name);
+  const rules = await kosherRules(db);
+  // Planning re-checks kosher with today's rules (they may have changed since the dish was added).
+  const rows = (
+    await db
+      .select()
+      .from(dishes)
+      .where(and(ne(dishes.status, 'archived'), eq(dishes.needsReview, false)))
+      .orderBy(dishes.createdAt, dishes.name)
+  ).filter((d) => checkKosher(d, rules).ok);
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const opinions = await db.select().from(dishOpinions).where(inArray(dishOpinions.dishId, ids));

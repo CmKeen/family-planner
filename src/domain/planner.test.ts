@@ -172,6 +172,21 @@ describe('validatePlan', () => {
     }
   });
 
+  it('rejects duplicate entries for one slot', () => {
+    const inp = input();
+    const plan = planWeek(inp);
+    const omelette = inp.catalog.find((c) => c.name === 'Omelette')!.id;
+    const shabbat = at(plan, '2026-12-11', 'dinner');
+    const r = validatePlan(inp, [{ ...shabbat, dishId: omelette }, ...plan]);
+    expect(r.ok).toBe(false);
+  });
+
+  it('rejects an empty slot when a fitting dish is available, whatever the reason given', () => {
+    const inp = input();
+    const plan = planWeek(inp).map((p, i) => (i === 0 ? { ...p, dishId: null, emptyReason: 'Pas envie' } : p));
+    expect(validatePlan(inp, plan).ok).toBe(false);
+  });
+
   it('reports a missing slot', () => {
     const inp = input();
     const r = validatePlan(inp, planWeek(inp).slice(1));

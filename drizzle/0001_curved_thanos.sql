@@ -1,0 +1,1 @@
+ALTER TABLE "dishes" ADD COLUMN "needs_review" boolean DEFAULT false NOT NULL;

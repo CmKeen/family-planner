@@ -132,3 +132,31 @@ describe('discovery feedback', () => {
     expect(fb.find((f) => f.memberId === kid.id)?.keep).toBe(true);
   });
 });
+
+describe('review fixes: kosher is re-checked', () => {
+  it('loadCatalog excludes dishes that break the current rules', async () => {
+    const ai = fakeAi({ 'Boeuf et saumon': { kosherCategory: 'meat', ingredients: ['boeuf', 'saumon'] } });
+    await addDishesByName(db, ai, ['Boeuf et saumon', 'Soupe'], { status: 'classic', createdBy: memberId }, photo);
+    expect((await loadCatalog(db, { forDate: '2026-12-07' })).map((c) => c.name)).toContain('Boeuf et saumon');
+    const { updateSettings } = await import('./settings');
+    await updateSettings(db, { forbidFishWithMeat: true });
+    expect((await loadCatalog(db, { forDate: '2026-12-07' })).map((c) => c.name)).toEqual(['Soupe']);
+  });
+
+  it('checks the name that is actually stored', async () => {
+    const ai = fakeAi({ 'Pâtes au jambon': { name: 'Pâtes au jambon de dinde', ingredients: ['pâtes', 'jambon de dinde'], kosherCategory: 'meat' } });
+    const r = await addDishesByName(db, ai, ['Pâtes au jambon'], { status: 'classic', createdBy: memberId }, photo);
+    expect(r.added).toHaveLength(0);
+    expect(r.rejected[0].name).toBe('Pâtes au jambon');
+  });
+
+  it('a dish the AI could not describe waits for review and is not planned', async () => {
+    const { createAi } = await import('@/ai');
+    const r = await addDishesByName(db, createAi(null), ['Lasagnes'], { status: 'classic', createdBy: memberId }, photo);
+    expect(r.added[0].needsReview).toBe(true);
+    expect(await loadCatalog(db, { forDate: '2026-12-07' })).toHaveLength(0);
+    const fixed = await updateDish(db, r.added[0].id, { kosherCategory: 'dairy' });
+    expect(fixed.needsReview).toBe(false);
+    expect(await loadCatalog(db, { forDate: '2026-12-07' })).toHaveLength(1);
+  });
+});

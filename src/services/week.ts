@@ -16,9 +16,9 @@ import {
 } from '@/db/schema';
 import type { Ai } from '@/ai';
 import { fitsSlot, type CatalogDish } from '@/domain/planner';
-import { buildSlots, type PlannedSlot } from '@/domain/slots';
+import { buildSlots, slotKindFor, type PlannedSlot } from '@/domain/slots';
 import { normalizeForMatch } from '@/domain/text';
-import { addDays, occurrenceInWeek, utcToBrusselsDate } from '@/domain/time';
+import { addDays, occurrenceInWeek, utcToBrusselsDate, weekdayOf } from '@/domain/time';
 import type { Slot } from '@/domain/types';
 import { addDishesByName, loadCatalog } from './catalogue';
 import { getSettings } from './settings';
@@ -61,7 +61,11 @@ async function weekRangeFacts(db: Db, weekStart: string) {
 
 export async function createDraft(db: Db, ai: Ai, weekStart: string, now: Date): Promise<Week> {
   const [existing] = await db.select().from(weeks).where(eq(weeks.startDate, weekStart));
-  if (existing) return existing;
+  if (existing) {
+    // A week left without meals (failed insert) gets planned again instead of staying broken.
+    const [anyMeal] = await db.select({ id: meals.id }).from(meals).where(eq(meals.weekId, existing.id)).limit(1);
+    if (anyMeal) return existing;
+  }
 
   const { settings, slots } = await weekRangeFacts(db, weekStart);
   const catalog = await loadCatalog(db, { forDate: weekStart });
@@ -70,11 +74,14 @@ export async function createDraft(db: Db, ai: Ai, weekStart: string, now: Date):
   let deadlineAt = occurrenceInWeek(weekStart, settings.deadlineAt.day, settings.deadlineAt.time, 'before');
   if (deadlineAt <= now) deadlineAt = new Date(now.getTime() + 24 * 3600 * 1000);
 
-  const [week] = await db
-    .insert(weeks)
-    .values({ startDate: weekStart, status: settings.bossPreview ? 'preview' : 'open', deadlineAt })
-    .onConflictDoNothing()
-    .returning();
+  let week: Week | undefined = existing;
+  if (!week) {
+    [week] = await db
+      .insert(weeks)
+      .values({ startDate: weekStart, status: settings.bossPreview ? 'preview' : 'open', deadlineAt })
+      .onConflictDoNothing()
+      .returning();
+  }
   if (!week) {
     // Another tick created it concurrently.
     const [other] = await db.select().from(weeks).where(eq(weeks.startDate, weekStart));
@@ -100,8 +107,17 @@ export async function createDraft(db: Db, ai: Ai, weekStart: string, now: Date):
   return week;
 }
 
-export async function releaseWeek(db: Db, weekId: string): Promise<void> {
-  await db.update(weeks).set({ status: 'open' }).where(and(eq(weeks.id, weekId), eq(weeks.status, 'preview')));
+/** Preview -> open. A deadline already passed moves to 24h from now so the family can react. Returns whether it changed. */
+export async function releaseWeek(db: Db, weekId: string, now: Date = new Date()): Promise<boolean> {
+  const [w] = await db.select().from(weeks).where(eq(weeks.id, weekId));
+  if (!w || w.status !== 'preview') return false;
+  const deadlineAt = w.deadlineAt <= now ? new Date(now.getTime() + 24 * 3600 * 1000) : w.deadlineAt;
+  const rows = await db
+    .update(weeks)
+    .set({ status: 'open', deadlineAt })
+    .where(and(eq(weeks.id, weekId), eq(weeks.status, 'preview')))
+    .returning();
+  return rows.length > 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -113,13 +129,20 @@ async function weekOfMeal(db: Db, mealId: string): Promise<{ meal: Meal; week: W
   return { meal: row.meals, week: row.weeks };
 }
 
-async function assertNotLocked(db: Db, mealId: string) {
+/** Reactions are closed once the week is locked or its deadline has passed. */
+async function assertNotLocked(db: Db, mealId: string, now: Date) {
   const { week } = await weekOfMeal(db, mealId);
-  if (week.status === 'locked') throw new WeekLockedError();
+  if (week.status === 'locked' || now >= week.deadlineAt) throw new WeekLockedError();
 }
 
-export async function vote(db: Db, mealId: string, memberId: string, value: 'up' | 'down' | null): Promise<void> {
-  await assertNotLocked(db, mealId);
+export async function vote(
+  db: Db,
+  mealId: string,
+  memberId: string,
+  value: 'up' | 'down' | null,
+  now: Date = new Date(),
+): Promise<void> {
+  await assertNotLocked(db, mealId, now);
   if (value === null) {
     await db.delete(votes).where(and(eq(votes.mealId, mealId), eq(votes.memberId, memberId)));
     return;
@@ -137,8 +160,9 @@ export async function addComment(
   memberId: string,
   kind: 'comment' | 'suggestion',
   text: string,
+  now: Date = new Date(),
 ): Promise<void> {
-  await assertNotLocked(db, mealId);
+  await assertNotLocked(db, mealId, now);
   const clean = text.trim().slice(0, 500);
   if (!clean) return;
   await db.insert(comments).values({ mealId, memberId, kind, text: clean });
@@ -174,15 +198,31 @@ async function affectedMealIds(db: Db, date: string, slot: Slot | null): Promise
   return rows.map((r) => r.id);
 }
 
-export async function setBusyEvening(db: Db, date: string, note: string | null, by: string): Promise<void> {
+/** Re-derives the kind of that date's dinner in weeks not yet locked; returns the meals changed. */
+async function applyBusy(db: Db, date: string, busy: boolean): Promise<string[]> {
+  const rows = await db
+    .select({ id: meals.id })
+    .from(meals)
+    .innerJoin(weeks, eq(meals.weekId, weeks.id))
+    .where(and(eq(meals.date, date), eq(meals.slot, 'dinner'), inArray(weeks.status, ['preview', 'open'])));
+  const ids = rows.map((r) => r.id);
+  if (ids.length) {
+    await db.update(meals).set({ kind: slotKindFor(weekdayOf(date), 'dinner', busy) }).where(inArray(meals.id, ids));
+  }
+  return ids;
+}
+
+export async function setBusyEvening(db: Db, date: string, note: string | null, by: string): Promise<string[]> {
   await db
     .insert(busyEvenings)
     .values({ date, note: note?.trim() || null, createdBy: by })
     .onConflictDoUpdate({ target: busyEvenings.date, set: { note: note?.trim() || null } });
+  return applyBusy(db, date, true);
 }
 
-export async function clearBusyEvening(db: Db, date: string): Promise<void> {
+export async function clearBusyEvening(db: Db, date: string): Promise<string[]> {
   await db.delete(busyEvenings).where(eq(busyEvenings.date, date));
+  return applyBusy(db, date, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -552,4 +592,14 @@ export async function getActiveWeekId(db: Db, now: Date, viewer: Member): Promis
     .where(and(lte(weeks.startDate, today), gte(weeks.startDate, addDays(today, -6)), ne(weeks.status, 'preview')))
     .limit(1);
   return current?.id ?? null;
+}
+
+/** Meals waiting for a boss decision (a proposed alternative), from today on, in any week. */
+export async function getPendingDecisions(db: Db, now: Date): Promise<{ mealId: string; weekId: string }[]> {
+  const today = utcToBrusselsDate(now);
+  const rows = await db.select().from(meals).where(gte(meals.date, today));
+  return rows
+    .filter((r) => r.alternativeDishId || r.alternativeReason?.startsWith(NOBODY_HOME))
+    .sort((a, b) => a.date.localeCompare(b.date) || SLOT_ORDER[a.slot] - SLOT_ORDER[b.slot])
+    .map((r) => ({ mealId: r.id, weekId: r.weekId }));
 }

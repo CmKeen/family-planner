@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { createTestDb } from '@/db/test-db';
 import type { Db } from '@/db/client';
-import { dishes, meals, weeks } from '@/db/schema';
+import { dishes, meals, notificationLog, weeks } from '@/db/schema';
 import { createAi } from '@/ai';
 import { seedCatalog, seedFamily, type Family } from './fixtures';
 import { saveSubscription, type Sender } from './push';
@@ -124,5 +124,53 @@ describe('runTick', () => {
     expect(sent.filter((s) => s.title.includes('On le garde'))).toHaveLength(4);
     const [d] = await db.select().from(dishes).where(eq(dishes.id, meal.dishId!));
     expect(d.firstEatenOn).toBe(meal.date);
+  });
+});
+
+describe('review fixes: tick robustness', () => {
+  it('announces a manually generated draft only once', async () => {
+    const { draftAndAnnounce } = await import('./tick');
+    await draftAndAnnounce(db, ai, '2026-12-07', new Date('2026-12-02T10:00:00Z'), sender);
+    await draftAndAnnounce(db, ai, '2026-12-07', new Date('2026-12-02T10:05:00Z'), sender);
+    await tick('2026-12-04T17:00:00Z');
+    expect(to('kid1')).toHaveLength(1);
+  });
+
+  it('a deadline tick that crashed before locking is retried', async () => {
+    await updateSettings(db, { autoLock: true });
+    await tick('2026-12-04T17:00:00Z');
+    const [w] = await db.select().from(weeks);
+    await db.insert(notificationLog).values({ key: `deadline:${w.id}` });
+    await tick('2026-12-06T17:00:00Z');
+    const [after] = await db.select().from(weeks);
+    expect(after.status).toBe('locked');
+  });
+
+  it('a preview week reaching its deadline nudges the bosses', async () => {
+    await updateSettings(db, { bossPreview: true });
+    await tick('2026-12-04T17:00:00Z');
+    sent = [];
+    await tick('2026-12-06T17:00:00Z');
+    expect(sent.map((s) => s.endpoint).sort()).toEqual(['https://push/dad', 'https://push/mum']);
+  });
+
+  it('an open week still not locked when it starts is locked automatically', async () => {
+    await tick('2026-12-04T17:00:00Z');
+    sent = [];
+    await tick('2026-12-06T23:05:00Z'); // Monday 00:05 Brussels
+    const [w] = await db.select().from(weeks);
+    expect(w.status).toBe('locked');
+    expect(sent.filter((s) => s.title === 'Menu validé ✅')).toHaveLength(4);
+  });
+
+  it('tells the bosses once everyone has reacted', async () => {
+    await tick('2026-12-04T17:00:00Z');
+    const [w] = await db.select().from(weeks);
+    const [m] = await db.select().from(meals).where(eq(meals.weekId, w.id));
+    for (const who of [fam.mum, fam.dad, fam.kid1, fam.kid2]) await vote(db, m.id, who.id, 'up');
+    sent = [];
+    await tick('2026-12-05T10:00:00Z');
+    await tick('2026-12-05T10:15:00Z');
+    expect(sent.filter((s) => s.title.includes('Tout le monde'))).toHaveLength(2);
   });
 });

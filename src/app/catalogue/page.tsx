@@ -72,6 +72,11 @@ async function Catalogue({ searchParams }: { searchParams: Promise<Record<string
                 <div className="mb-2 text-[12px] text-ink-soft">
                   ⏱ {d.prepMinutes} min{d.description ? ` · ${d.description}` : ''}
                 </div>
+                {d.needsReview && (
+                  <div className="mb-2 rounded-xl bg-terracotta/10 px-2 py-1 text-[12px] font-semibold text-terracotta-dark">
+                    ⚠️ À vérifier par un parent (catégorie casher, temps) avant d’être proposé
+                  </div>
+                )}
                 {d.adaptationNote && <div className="mb-2 text-[12px]">✡️ {d.adaptationNote}</div>}
                 <OpinionButtons dishId={d.id} mine={opinionOf(d.id)} />
                 {isBoss && <BossDishTools dish={d} />}

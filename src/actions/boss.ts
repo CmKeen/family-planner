@@ -7,7 +7,9 @@ import { nextWeekStart } from '@/domain/time';
 import { appAi } from '@/services/app';
 import { regenerateToken, requireBoss } from '@/services/identity';
 import { updateSettings } from '@/services/settings';
-import { acceptAlternative, createDraft, dismissAlternative, lockWeek, releaseWeek, setMealDish } from '@/services/week';
+import { acceptAlternative, dismissAlternative, lockWeek, releaseWeek, setMealDish } from '@/services/week';
+import { draftAndAnnounce } from '@/services/tick';
+import { webPushSender } from '@/services/push';
 import { notifyWeekLocked, notifyMenuReady } from '@/services/notifications';
 import { env } from '@/lib/env';
 
@@ -45,8 +47,7 @@ export async function lockWeekAction(weekId: string): Promise<void> {
 export async function releaseWeekAction(weekId: string): Promise<void> {
   await requireBoss();
   const db = getDb();
-  await releaseWeek(db, weekId);
-  await notifyMenuReady(db, weekId);
+  if (await releaseWeek(db, weekId)) await notifyMenuReady(db, weekId);
   refreshViews();
 }
 
@@ -54,10 +55,9 @@ export async function releaseWeekAction(weekId: string): Promise<void> {
 export async function generateDraftAction(): Promise<string> {
   await requireBoss();
   const db = getDb();
-  const week = await createDraft(db, await appAi(db), nextWeekStart(new Date()), new Date());
-  if (week.status === 'open') await notifyMenuReady(db, week.id);
+  const { weekId } = await draftAndAnnounce(db, await appAi(db), nextWeekStart(new Date()), new Date(), webPushSender);
   refreshViews();
-  return week.id;
+  return weekId;
 }
 
 export async function updateSettingsAction(patch: Partial<Settings>): Promise<{ ok: true } | { ok: false; error: string }> {

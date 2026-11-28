@@ -16,6 +16,8 @@ export interface DishEnrichment {
   prepMinutes: number;
   adaptation: { changed: boolean; note: string | null };
   rejected: { reason: string } | null;
+  /** True when the dish could not be described (no AI): a boss must check it before it is planned. */
+  needsReview?: boolean;
 }
 
 export type AlternativeRequest = PlanInput & {

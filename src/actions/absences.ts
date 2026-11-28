@@ -34,7 +34,6 @@ export async function setAbsenceAction(date: string, slot: Slot | null, absent: 
 export async function setBusyEveningAction(date: string, busy: boolean, note?: string): Promise<void> {
   const me = await requireMember();
   const db = getDb();
-  if (busy) await setBusyEvening(db, date, note ?? null, me.id);
-  else await clearBusyEvening(db, date);
-  revalidatePath('/absences');
+  const affected = busy ? await setBusyEvening(db, date, note ?? null, me.id) : await clearBusyEvening(db, date);
+  await refreshMeals(affected);
 }

@@ -18,6 +18,7 @@ export function fallbackEnrichment(name: string, rules: KosherRules): DishEnrich
     prepMinutes: 45,
     adaptation: { changed: false, note: null },
     rejected: check.ok ? null : { reason: check.violations.map(describeViolation).join(' · ') },
+    needsReview: true,
   };
 }
 

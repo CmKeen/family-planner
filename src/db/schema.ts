@@ -69,6 +69,8 @@ export const dishes = pgTable(
     status: dishStatusEnum('status').notNull(),
     source: dishSourceEnum('source').notNull(),
     adaptationNote: text('adaptation_note'),
+    /** Not described by the AI (it was down): kept out of planning until a boss checks it. */
+    needsReview: boolean('needs_review').notNull().default(false),
     createdBy: uuid('created_by').references(() => members.id, { onDelete: 'set null' }),
     firstEatenOn: date('first_eaten_on'),
     createdAt: createdAt(),
