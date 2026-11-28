@@ -10,7 +10,7 @@ const KOSHER_RULES = (rules: KosherRules) => `RÈGLES CASHER (absolues, jamais d
 ${rules.forbidFishWithMeat ? '- Jamais de poisson et de viande dans le même plat.\n' : ''}- Chaque plat est classé : "meat" (viande/volaille), "dairy" (laitier) ou "parve" (ni l'un ni l'autre).`;
 
 const SLOT_KINDS = `TYPES DE REPAS :
-- "shabbat" : dîner du vendredi soir, repas de fête un peu plus soigné, OBLIGATOIREMENT à base de viande (plat taggé "festive").
+- "shabbat" : dîner du vendredi soir, repas de fête un peu plus soigné (plat taggé "festive") : viande, poisson (la famille mange très souvent du saumon le vendredi soir) ou autre.
 - "keeps_warm" : déjeuner du samedi, aucune cuisson le samedi : le plat doit rester bon des heures sur une plaque chauffante (tag "keeps_warm" : ragoûts, tfina/cholent, viandes braisées, riz, kugels…).
 - "simple" : dîner du samedi, froid/préparé la veille ou très rapide.
 - "quick" : soir chargé, plat rapide (≤ 30 min ou tag "quick").
@@ -73,7 +73,7 @@ Si une adaptation raisonnable est impossible, remplis "rejected": {"reason": "..
 "photoQuery" : 2 à 5 mots EN ANGLAIS décrivant le plat pour chercher une photo (ex. "salmon cauliflower gratin").
 
 Tags possibles (uniquement ceux-ci) : ${DISH_TAGS.join(', ')}.
-- "festive" : digne d'un dîner de Shabbat. "keeps_warm" : reste bon des heures sur une plaque chauffante. "quick" : ≤ 30 min.
+- "festive" : digne d'un dîner de Shabbat (viande ou poisson, ex. saumon à la marocaine). "keeps_warm" : reste bon des heures sur une plaque chauffante. "quick" : ≤ 30 min.
 
 Réponds UNIQUEMENT en JSON : {"name","description","ingredients" (principaux, en français),"kosherCategory":"meat"|"dairy"|"parve","tags":[],"prepMinutes":nombre,"adaptation":{"changed":bool,"note":string|null},"rejected":null|{"reason":string},"photoQuery":"..."}`;
   const user = sourceText ? `Plat : ${name}\n\nRecette source :\n${sourceText.slice(0, 6000)}` : `Plat : ${name}`;

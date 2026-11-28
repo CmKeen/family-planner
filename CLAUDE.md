@@ -13,7 +13,7 @@ Design: `docs/superpowers/specs/2026-11-28-family-menu-design.md`. Plan: `docs/s
 
 ## Hard rules
 - **French-only UI**, with strings written directly (no i18n library).
-- **Kosher is non-negotiable:** no forbidden ingredients, no meat+dairy (poultry = meat). Friday dinner = Shabbat (festive, meat); Saturday lunch keeps warm; Saturday dinner simple. Every dish goes through `src/domain/kosher.ts`.
+- **Kosher is non-negotiable:** no forbidden ingredients, no meat+dairy (poultry = meat). Friday dinner = Shabbat (festive: meat or fish, often salmon); Saturday lunch keeps warm; Saturday dinner simple. Every dish goes through `src/domain/kosher.ts`.
 - Times are configured in `Europe/Brussels` and stored as UTC.
 - Pure logic lives in `src/domain/` (no I/O, fully unit-tested). Services in `src/services/` take `db` as their first argument.
 - Never trust AI output: Zod-parse it, validate it, and fall back to the rule-based planner.

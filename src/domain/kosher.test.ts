@@ -66,9 +66,9 @@ describe('checkKosher', () => {
 });
 
 describe('mealCompatible', () => {
-  it('shabbat slot requires meat', () => {
-    expect(mealCompatible('dairy', 'shabbat')).toBe(false);
-    expect(mealCompatible('parve', 'shabbat')).toBe(false);
+  it('shabbat dinner accepts meat, fish or dairy (the family eats salmon on Friday nights)', () => {
+    expect(mealCompatible('dairy', 'shabbat')).toBe(true);
+    expect(mealCompatible('parve', 'shabbat')).toBe(true);
     expect(mealCompatible('meat', 'shabbat')).toBe(true);
     expect(mealCompatible('dairy', 'normal')).toBe(true);
   });

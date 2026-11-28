@@ -114,9 +114,12 @@ export function checkKosher(
   return violations.length === 0 ? { ok: true } : { ok: false, violations };
 }
 
-/** Shabbat dinner is a meat meal; other slots accept any (valid) category. */
-export function mealCompatible(dishCategory: KosherCategory, slotKind: SlotKind): boolean {
-  return slotKind === 'shabbat' ? dishCategory === 'meat' : true;
+/**
+ * Whether a dish category suits a slot. Every slot accepts any kosher category: Shabbat dinner is a
+ * festive meal (checked by tag in the planner), and the family often has salmon on Friday nights.
+ */
+export function mealCompatible(_dishCategory: KosherCategory, _slotKind: SlotKind): boolean {
+  return true;
 }
 
 export function describeViolation(v: KosherViolation): string {

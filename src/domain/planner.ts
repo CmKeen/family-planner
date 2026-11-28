@@ -37,7 +37,7 @@ const FRIDAY_BALANCE_BONUS = 2;
 const KIND_ORDER: SlotKind[] = ['shabbat', 'keeps_warm', 'simple', 'quick', 'normal'];
 
 const EMPTY_REASON: Record<SlotKind, string> = {
-  shabbat: 'Aucun plat de fête (viande) dans le catalogue',
+  shabbat: 'Aucun plat de fête dans le catalogue',
   keeps_warm: 'Aucun plat « garde au chaud » dans le catalogue',
   simple: 'Aucun plat simple disponible',
   quick: 'Aucun plat rapide disponible',

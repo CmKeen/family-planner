@@ -72,7 +72,14 @@ describe('planWeek', () => {
     expect(validatePlan(inp, plan)).toEqual({ ok: true });
   });
 
-  it('shabbat gets a festive meat dish', () => {
+  it('shabbat can be a festive fish dish', () => {
+    const cat = catalog().filter((c) => !c.tags.includes('festive'));
+    cat.push(d('Saumon à la marocaine', 'parve', ['festive', 'fish'], 40));
+    const inp = input({ catalog: cat });
+    expect(byName(inp, at(planWeek(inp), '2026-12-11', 'dinner').dishId)).toBe('Saumon à la marocaine');
+  });
+
+  it('shabbat gets a festive dish', () => {
     const inp = input();
     const id = at(planWeek(inp), '2026-12-11', 'dinner').dishId;
     expect(['Poulet rôti aux herbes', 'Rôti de veau']).toContain(byName(inp, id));
