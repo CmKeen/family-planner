@@ -1,0 +1,227 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { createTestDb } from '@/db/test-db';
+import type { Db } from '@/db/client';
+import { meals, weeks, type Dish } from '@/db/schema';
+import { createAi } from '@/ai';
+import type { Ai } from '@/ai';
+import { updateSettings } from './settings';
+import { seedCatalog, seedFamily, type Family } from './fixtures';
+import {
+  acceptAlternative,
+  addComment,
+  autoLock,
+  createDraft,
+  declareAbsence,
+  getToday,
+  getWeekView,
+  lockWeek,
+  refreshAlternative,
+  releaseWeek,
+  setMealDish,
+  vote,
+  WeekLockedError,
+} from './week';
+
+const WEEK = '2026-12-07';
+const NOW = new Date('2026-12-04T17:00:00Z'); // Friday 18:00 Brussels
+
+let db: Db;
+let fam: Family;
+let catalog: Dish[];
+let ai: Ai;
+
+beforeEach(async () => {
+  db = await createTestDb();
+  fam = await seedFamily(db);
+  catalog = await seedCatalog(db);
+  ai = createAi(null);
+});
+
+const mealsOf = (weekId: string) => db.select().from(meals).where(eq(meals.weekId, weekId));
+const mealAt = async (weekId: string, date: string, slot: 'lunch' | 'dinner') =>
+  (await mealsOf(weekId)).find((m) => m.date === date && m.slot === slot)!;
+const dishName = (id: string | null) => catalog.find((d) => d.id === id)?.name;
+
+describe('createDraft', () => {
+  it('createDraft builds meals from slots and planner', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    expect(week).toMatchObject({ startDate: WEEK, status: 'open' });
+    expect(week.deadlineAt.toISOString()).toBe('2026-12-06T17:00:00.000Z');
+    const ms = await mealsOf(week.id);
+    expect(ms).toHaveLength(10);
+    expect(ms.every((m) => m.dishId)).toBe(true);
+    const shabbat = await mealAt(week.id, '2026-12-11', 'dinner');
+    expect(shabbat.kind).toBe('shabbat');
+  });
+
+  it('createDraft twice creates one week', async () => {
+    const a = await createDraft(db, ai, WEEK, NOW);
+    const b = await createDraft(db, ai, WEEK, NOW);
+    expect(b.id).toBe(a.id);
+    expect(await db.select().from(weeks)).toHaveLength(1);
+    expect(await mealsOf(a.id)).toHaveLength(10);
+  });
+
+  it('bossPreview puts draft in preview and releaseWeek opens it', async () => {
+    await updateSettings(db, { bossPreview: true });
+    const week = await createDraft(db, ai, WEEK, NOW);
+    expect(week.status).toBe('preview');
+    await releaseWeek(db, week.id);
+    const [w] = await db.select().from(weeks);
+    expect(w.status).toBe('open');
+  });
+
+  it('pushes a passed deadline 24h ahead when drafting late', async () => {
+    const late = new Date('2026-12-06T20:00:00Z');
+    const week = await createDraft(db, ai, WEEK, late);
+    expect(week.deadlineAt.toISOString()).toBe('2026-12-07T20:00:00.000Z');
+  });
+});
+
+describe('reactions and alternatives', () => {
+  it('down vote produces an alternative', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    await vote(db, m.id, fam.kid1.id, 'down');
+    await refreshAlternative(db, ai, m.id);
+    const after = await mealAt(week.id, '2026-12-07', 'dinner');
+    expect(after.alternativeDishId).toBeTruthy();
+    expect(after.alternativeDishId).not.toBe(m.dishId);
+    const others = (await mealsOf(week.id)).filter((x) => x.id !== m.id).map((x) => x.dishId);
+    expect(others).not.toContain(after.alternativeDishId);
+  });
+
+  it('acceptAlternative swaps and flags changed', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    await vote(db, m.id, fam.kid1.id, 'down');
+    await refreshAlternative(db, ai, m.id);
+    const withAlt = await mealAt(week.id, '2026-12-07', 'dinner');
+    await acceptAlternative(db, m.id);
+    const after = await mealAt(week.id, '2026-12-07', 'dinner');
+    expect(after.dishId).toBe(withAlt.alternativeDishId);
+    expect(after.alternativeDishId).toBeNull();
+    expect(after.changedAt).toBeInstanceOf(Date);
+  });
+
+  it('suggestion matching an existing dish becomes the alternative', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const used = new Set((await mealsOf(week.id)).map((x) => x.dishId));
+    const free = catalog.find((d) => d.status === 'classic' && d.tags.length === 0 && !used.has(d.id))
+      ?? catalog.find((d) => d.status === 'classic' && !used.has(d.id) && !d.tags.includes('festive') && !d.tags.includes('keeps_warm'))!;
+    const m = await mealAt(week.id, '2026-12-08', 'dinner');
+    await addComment(db, m.id, fam.kid2.id, 'suggestion', `Des ${free.name.toLowerCase()} !`);
+    await refreshAlternative(db, ai, m.id, { suggestion: { text: `Des ${free.name.toLowerCase()} !`, memberId: fam.kid2.id } });
+    const after = await mealAt(week.id, '2026-12-08', 'dinner');
+    expect(dishName(after.alternativeDishId)).toBe(free.name);
+    expect(after.alternativeReason).toContain('Emma');
+  });
+
+  it('absence of everyone empties the meal', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    for (const m of [fam.mum, fam.dad, fam.kid1, fam.kid2]) await declareAbsence(db, m.id, '2026-12-09', null, 'Mariage');
+    const m = await mealAt(week.id, '2026-12-09', 'dinner');
+    await refreshAlternative(db, ai, m.id);
+    const after = await mealAt(week.id, '2026-12-09', 'dinner');
+    expect(after.dishId).toBeNull();
+    expect(after.emptyReason).toBe('Personne à la maison');
+  });
+
+  it('absence after lock keeps the dish and only adds a suggestion', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    await lockWeek(db, week.id, fam.mum.id);
+    const before = await mealAt(week.id, '2026-12-07', 'dinner');
+    await declareAbsence(db, fam.kid1.id, '2026-12-07', 'dinner', 'Foot');
+    await refreshAlternative(db, ai, before.id);
+    const after = await mealAt(week.id, '2026-12-07', 'dinner');
+    expect(after.dishId).toBe(before.dishId);
+    expect(after.alternativeReason).toBeTruthy();
+    const [w] = await db.select().from(weeks);
+    expect(w.status).toBe('locked');
+  });
+
+  it('rejects vote after lock', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    await lockWeek(db, week.id, fam.mum.id);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    await expect(vote(db, m.id, fam.kid1.id, 'up')).rejects.toBeInstanceOf(WeekLockedError);
+    await expect(addComment(db, m.id, fam.kid1.id, 'comment', 'hey')).rejects.toBeInstanceOf(WeekLockedError);
+  });
+
+  it('boss can set any meal by hand, even after lock', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    await lockWeek(db, week.id, fam.dad.id);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    const other = catalog.find((d) => d.name === 'Couscous')!;
+    await setMealDish(db, m.id, other.id);
+    expect((await mealAt(week.id, '2026-12-07', 'dinner')).dishId).toBe(other.id);
+  });
+});
+
+describe('autoLock', () => {
+  it('autoLock accepts alternative only when downvoted', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const a = await mealAt(week.id, '2026-12-07', 'dinner');
+    const b = await mealAt(week.id, '2026-12-08', 'dinner');
+    await vote(db, a.id, fam.kid1.id, 'down');
+    await vote(db, a.id, fam.kid2.id, 'down');
+    await vote(db, a.id, fam.mum.id, 'up');
+    await refreshAlternative(db, ai, a.id);
+    await vote(db, b.id, fam.kid1.id, 'down');
+    await vote(db, b.id, fam.mum.id, 'up');
+    await refreshAlternative(db, ai, b.id);
+    const aAlt = (await mealAt(week.id, '2026-12-07', 'dinner')).alternativeDishId;
+    await autoLock(db, week.id);
+    expect((await mealAt(week.id, '2026-12-07', 'dinner')).dishId).toBe(aAlt);
+    expect((await mealAt(week.id, '2026-12-08', 'dinner')).dishId).toBe(b.dishId);
+    const [w] = await db.select().from(weeks);
+    expect(w.status).toBe('locked');
+  });
+});
+
+describe('views', () => {
+  it('getWeekView flags meals changed since the viewer voted', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    await vote(db, m.id, fam.kid2.id, 'up');
+    await vote(db, m.id, fam.kid1.id, 'down');
+    await refreshAlternative(db, ai, m.id);
+    await acceptAlternative(db, m.id);
+    const view = await getWeekView(db, week.id, fam.kid2.id);
+    const row = view.meals.find((x) => x.meal.id === m.id)!;
+    expect(row.changedSinceViewerVoted).toBe(true);
+    expect(row.votes).toHaveLength(2);
+    expect(view.members).toHaveLength(4);
+    expect(view.meals[0].meal.date).toBe('2026-12-07');
+  });
+
+  it('getToday shows absent members with note', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    await lockWeek(db, week.id, fam.mum.id);
+    await declareAbsence(db, fam.kid1.id, '2026-12-09', 'dinner', 'Chez Max');
+    const today = await getToday(db, new Date('2026-12-09T15:00:00Z'), fam.mum);
+    const dinner = today.meals.find((m) => m.slot === 'dinner')!;
+    expect(dinner.absent).toEqual([{ member: expect.objectContaining({ name: 'Léo' }), note: 'Chez Max' }]);
+    expect(dinner.present.map((p) => p.name)).toEqual(['Maman', 'Papa', 'Emma']);
+    expect(today.meals.map((m) => m.slot)).toEqual(['lunch', 'dinner']);
+    expect(today.tomorrow?.slot).toBe('dinner');
+  });
+
+  it('getToday exposes the open voting week and whether the viewer reacted', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const t1 = await getToday(db, NOW, fam.kid1);
+    expect(t1.votingWeek).toMatchObject({ weekId: week.id, viewerHasReacted: false });
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    await vote(db, m.id, fam.kid1.id, 'up');
+    expect((await getToday(db, NOW, fam.kid1)).votingWeek?.viewerHasReacted).toBe(true);
+  });
+
+  it('preview week is hidden from kids but visible to bosses', async () => {
+    await updateSettings(db, { bossPreview: true });
+    await createDraft(db, ai, WEEK, NOW);
+    expect((await getToday(db, NOW, fam.kid1)).votingWeek).toBeNull();
+    expect((await getToday(db, NOW, fam.dad)).votingWeek).not.toBeNull();
+  });
+});
+
