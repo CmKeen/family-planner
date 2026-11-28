@@ -122,6 +122,10 @@ export function BossDishTools({
 }: {
   dish: {
     id: string;
+    name: string;
+    description: string;
+    recipeUrl: string | null;
+    photoUrl: string | null;
     status: string;
     kosherCategory: KosherCategory;
     tags: string[];
@@ -135,10 +139,32 @@ export function BossDishTools({
   const [category, setCategory] = useState(dish.kosherCategory);
   const [tags, setTags] = useState(dish.tags);
   const [prep, setPrep] = useState(dish.prepMinutes);
+  const [name, setName] = useState(dish.name);
+  const [description, setDescription] = useState(dish.description);
+  const [recipeUrl, setRecipeUrl] = useState(dish.recipeUrl ?? '');
+  const [photoUrl, setPhotoUrl] = useState(dish.photoUrl ?? '');
+  const [saved, setSaved] = useState(false);
+  const field = 'w-full rounded-xl bg-cream px-3 py-2 text-[14px] outline-none focus:ring-2 focus:ring-terracotta';
   return (
     <details className="mt-2 text-[14px]">
       <summary className="cursor-pointer text-ink-soft">Modifier</summary>
       <div className="mt-2 space-y-2">
+        <label className="block text-[12px] font-semibold text-ink-soft">
+          Nom
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className={field} />
+        </label>
+        <label className="block text-[12px] font-semibold text-ink-soft">
+          Description
+          <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={400} className={field} />
+        </label>
+        <label className="block text-[12px] font-semibold text-ink-soft">
+          Lien vers la recette
+          <input value={recipeUrl} onChange={(e) => setRecipeUrl(e.target.value)} placeholder="https://…" inputMode="url" className={field} />
+        </label>
+        <label className="block text-[12px] font-semibold text-ink-soft">
+          Photo (adresse d’une image)
+          <input value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} placeholder="https://…" inputMode="url" className={field} />
+        </label>
         {dish.adaptationNote && <p className="text-[12px] text-ink-soft">Adapté : {dish.adaptationNote}</p>}
         <div className="flex items-center gap-2">
           <select value={category} onChange={(e) => setCategory(e.target.value as KosherCategory)} className="rounded-xl bg-cream px-2 py-1.5">
@@ -170,8 +196,17 @@ export function BossDishTools({
             disabled={pending}
             onClick={() =>
               start(async () => {
-                const r = await updateDishAction(dish.id, { kosherCategory: category, tags, prepMinutes: prep });
+                const r = await updateDishAction(dish.id, {
+                  name,
+                  description,
+                  recipeUrl,
+                  photoUrl,
+                  kosherCategory: category,
+                  tags,
+                  prepMinutes: prep,
+                });
                 setError(r.ok ? null : r.error);
+                setSaved(r.ok);
               })
             }
             className="rounded-xl bg-ink px-3 py-1.5 font-bold text-cream"
@@ -201,6 +236,7 @@ export function BossDishTools({
           </button>
         </div>
         {error && <p className="text-terracotta">{error}</p>}
+        {saved && !error && <p className="text-[#3E6B48]">Enregistré ✅</p>}
       </div>
     </details>
   );

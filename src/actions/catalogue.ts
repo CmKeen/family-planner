@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { getDb } from '@/db/client';
+import { parseDishPatch } from '@/domain/dishPatch';
 import { parseDishList } from '@/domain/text';
 import type { Opinion } from '@/domain/types';
 import { appAi } from '@/services/app';
@@ -55,10 +56,12 @@ export async function promoteDishAction(dishId: string): Promise<void> {
   revalidatePath('/catalogue');
 }
 
-export async function updateDishAction(dishId: string, patch: DishPatch): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function updateDishAction(dishId: string, input: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireBoss();
+  const parsed = parseDishPatch(input);
+  if (!parsed.ok) return parsed;
   try {
-    await updateDish(getDb(), dishId, patch);
+    await updateDish(getDb(), dishId, parsed.patch as DishPatch);
     revalidatePath('/catalogue');
     return { ok: true };
   } catch (e) {

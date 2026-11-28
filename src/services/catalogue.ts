@@ -137,6 +137,12 @@ export async function updateDish(db: Db, dishId: string, patch: DishPatch): Prom
   const next = { ...current, ...patch };
   const check = checkKosher(next, await kosherRules(db));
   if (!check.ok) throw new KosherError(check.violations.map(describeViolation).join(' · '));
+  if (patch.name && patch.name.toLowerCase() !== current.name.toLowerCase()) {
+    const taken = (await db.select({ id: dishes.id, name: dishes.name }).from(dishes)).some(
+      (d) => d.id !== dishId && d.name.toLowerCase() === patch.name!.toLowerCase(),
+    );
+    if (taken) throw new Error('Un plat porte déjà ce nom');
+  }
   // A boss edit counts as the review of a dish the AI could not describe.
   const [row] = await db.update(dishes).set({ ...patch, needsReview: false }).where(eq(dishes.id, dishId)).returning();
   return row;

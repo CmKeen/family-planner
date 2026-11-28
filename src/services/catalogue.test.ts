@@ -196,3 +196,16 @@ describe('dish sheets', () => {
     await expect(reenrichDish(db, bad, added[0].id, photo)).rejects.toBeInstanceOf(KosherError);
   });
 });
+
+describe('manual edits', () => {
+  it('renames a dish and edits its text', async () => {
+    const { added } = await addDishesByName(db, fakeAi(), ['Gratin'], { status: 'classic', createdBy: memberId }, photo);
+    const d = await updateDish(db, added[0].id, { name: 'Gratin de chou-fleur au saumon', description: 'Le gratin de Galith' });
+    expect(d).toMatchObject({ name: 'Gratin de chou-fleur au saumon', description: 'Le gratin de Galith' });
+  });
+
+  it('refuses a name already used by another dish, with a clear message', async () => {
+    const { added } = await addDishesByName(db, fakeAi(), ['Tacos', 'Soupe'], { status: 'classic', createdBy: memberId }, photo);
+    await expect(updateDish(db, added[1].id, { name: 'tacos' })).rejects.toThrow('Un plat porte déjà ce nom');
+  });
+});

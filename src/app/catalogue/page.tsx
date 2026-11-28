@@ -78,7 +78,7 @@ async function Catalogue({ searchParams }: { searchParams: Promise<Record<string
                   </div>
                 )}
                 <OpinionButtons dishId={d.id} mine={opinionOf(d.id)} />
-                {isBoss && <BossDishTools dish={d} />}
+                {isBoss && <BossDishTools key={`${d.id}-${d.name}-${d.description}-${d.photoUrl}`} dish={d} />}
               </div>
             </Card>
           </li>
