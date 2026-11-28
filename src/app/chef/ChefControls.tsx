@@ -1,0 +1,74 @@
+'use client';
+
+import { useTransition } from 'react';
+import {
+  acceptAlternativeAction,
+  dismissAlternativeAction,
+  lockWeekAction,
+  releaseWeekAction,
+  setMealDishAction,
+} from '@/actions/boss';
+
+const primary =
+  'rounded-2xl bg-terracotta px-4 py-2.5 text-[14px] font-bold text-white shadow-sm transition active:scale-95 disabled:opacity-50';
+const secondary =
+  'rounded-2xl bg-cream-deep px-4 py-2.5 text-[14px] font-bold text-ink transition active:scale-95 disabled:opacity-50';
+
+export function DecisionButtons({ mealId }: { mealId: string }) {
+  const [pending, start] = useTransition();
+  return (
+    <div className="flex gap-2">
+      <button type="button" disabled={pending} className={primary} onClick={() => start(() => acceptAlternativeAction(mealId))}>
+        Choisir
+      </button>
+      <button type="button" disabled={pending} className={secondary} onClick={() => start(() => dismissAlternativeAction(mealId))}>
+        Garder l’original
+      </button>
+    </div>
+  );
+}
+
+export function ChangeDish({
+  mealId,
+  currentId,
+  options,
+}: {
+  mealId: string;
+  currentId: string | null;
+  options: { id: string; name: string }[];
+}) {
+  const [pending, start] = useTransition();
+  return (
+    <select
+      aria-label="Changer le plat"
+      disabled={pending}
+      value={currentId ?? ''}
+      onChange={(e) => start(() => setMealDishAction(mealId, e.target.value || null))}
+      className="max-w-[46%] truncate rounded-xl border border-ink/10 bg-cream px-2 py-1.5 text-[13px] font-semibold"
+    >
+      <option value="">— Pas de repas —</option>
+      {options.map((o) => (
+        <option key={o.id} value={o.id}>
+          {o.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function WeekButtons({ weekId, status }: { weekId: string; status: 'preview' | 'open' | 'locked' }) {
+  const [pending, start] = useTransition();
+  if (status === 'locked') return null;
+  return (
+    <div className="flex flex-col gap-2">
+      {status === 'preview' && (
+        <button type="button" disabled={pending} className={`${secondary} py-3.5`} onClick={() => start(() => releaseWeekAction(weekId))}>
+          📣 Envoyer le menu à la famille
+        </button>
+      )}
+      <button type="button" disabled={pending} className={`${primary} py-3.5 text-[16px]`} onClick={() => start(() => lockWeekAction(weekId))}>
+        {pending ? '…' : '✅ Valider la semaine'}
+      </button>
+    </div>
+  );
+}

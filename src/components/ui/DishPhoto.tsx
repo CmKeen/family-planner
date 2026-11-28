@@ -14,7 +14,18 @@ function hashOf(s: string): number {
 }
 
 /** A dish photo, or a warm designed fallback with the dish's initial (never a broken image). */
-export function DishPhoto({ url, name, className = '' }: { url: string | null; name: string; className?: string }) {
+export function DishPhoto({
+  url,
+  name,
+  className = '',
+  variant = 'hero',
+}: {
+  url: string | null;
+  name: string;
+  className?: string;
+  /** hero: large backgrounds (letter faded in a corner, text sits on top); thumb: small squares. */
+  variant?: 'hero' | 'thumb';
+}) {
   if (url) {
     return <img src={url} alt={name} className={`h-full w-full object-cover ${className}`} loading="lazy" />;
   }
@@ -26,7 +37,13 @@ export function DishPhoto({ url, name, className = '' }: { url: string | null; n
     >
       <div className="absolute -right-10 -top-10 h-48 w-48 rounded-full bg-white/10" />
       <div className="absolute -bottom-16 -left-8 h-56 w-56 rounded-full bg-black/10" />
-      <span className="font-display relative text-[7rem] leading-none text-white/85 drop-shadow-sm">
+      <span
+        className={
+          variant === 'thumb'
+            ? 'font-display relative text-[2.75rem] leading-none text-white/85'
+            : 'font-display absolute right-5 top-1 text-[9rem] leading-none text-white/20'
+        }
+      >
         {name.trim().charAt(0).toUpperCase()}
       </span>
     </div>

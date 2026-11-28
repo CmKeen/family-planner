@@ -320,6 +320,10 @@ export async function acceptAlternative(db: Db, mealId: string): Promise<void> {
     .where(eq(meals.id, mealId));
 }
 
+export async function dismissAlternative(db: Db, mealId: string): Promise<void> {
+  await db.update(meals).set({ alternativeDishId: null, alternativeReason: null }).where(eq(meals.id, mealId));
+}
+
 export async function setMealDish(db: Db, mealId: string, dishId: string | null): Promise<void> {
   await db
     .update(meals)
@@ -524,21 +528,28 @@ export async function getToday(db: Db, now: Date, viewer: Member): Promise<Today
   };
 }
 
-/** The week /semaine should show: the upcoming one being voted on, else the current one. */
+/** The week to show: the one being voted on, else the upcoming locked one, else the current one. */
 export async function getActiveWeekId(db: Db, now: Date, viewer: Member): Promise<string | null> {
   const today = utcToBrusselsDate(now);
-  const statuses: Week['status'][] = viewer.role === 'boss' ? ['preview', 'open'] : ['open'];
-  const [voting] = await db
+  const voting: Week['status'][] = viewer.role === 'boss' ? ['preview', 'open'] : ['open'];
+  const [active] = await db
     .select()
     .from(weeks)
-    .where(and(inArray(weeks.status, statuses), gte(weeks.startDate, addDays(today, -6))))
+    .where(and(inArray(weeks.status, voting), gte(weeks.startDate, addDays(today, -6))))
     .orderBy(desc(weeks.startDate))
     .limit(1);
-  if (voting) return voting.id;
+  if (active) return active.id;
+  const [upcoming] = await db
+    .select()
+    .from(weeks)
+    .where(and(eq(weeks.status, 'locked'), gte(weeks.startDate, addDays(today, 1))))
+    .orderBy(asc(weeks.startDate))
+    .limit(1);
+  if (upcoming) return upcoming.id;
   const [current] = await db
     .select()
     .from(weeks)
-    .where(and(lte(weeks.startDate, today), gte(weeks.startDate, addDays(today, -6))))
+    .where(and(lte(weeks.startDate, today), gte(weeks.startDate, addDays(today, -6)), ne(weeks.status, 'preview')))
     .limit(1);
   return current?.id ?? null;
 }

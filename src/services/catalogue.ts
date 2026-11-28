@@ -1,6 +1,6 @@
 import { and, eq, inArray, lt, max, ne, sql } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { dishes, dishOpinions, meals, weeks, type Dish } from '@/db/schema';
+import { discoveryFeedback, dishes, dishOpinions, meals, weeks, type Dish } from '@/db/schema';
 import type { Ai, DishEnrichment } from '@/ai';
 import { checkKosher, describeViolation, type KosherRules } from '@/domain/kosher';
 import type { CatalogDish } from '@/domain/planner';
@@ -159,4 +159,16 @@ export async function loadCatalog(db: Db, opts: { forDate: string }): Promise<Ca
     opinions: Object.fromEntries(opinions.filter((o) => o.dishId === r.id).map((o) => [o.memberId, o.value])),
     lastEatenOn: lastEaten.get(r.id) ?? null,
   }));
+}
+
+export async function setDiscoveryFeedback(db: Db, dishId: string, memberId: string, keep: boolean): Promise<void> {
+  await db
+    .insert(discoveryFeedback)
+    .values({ dishId, memberId, keep })
+    .onConflictDoUpdate({ target: [discoveryFeedback.dishId, discoveryFeedback.memberId], set: { keep } });
+}
+
+export async function getDiscoveryFeedback(db: Db, dishId: string): Promise<{ memberId: string; keep: boolean }[]> {
+  const rows = await db.select().from(discoveryFeedback).where(eq(discoveryFeedback.dishId, dishId));
+  return rows.map((r) => ({ memberId: r.memberId, keep: r.keep }));
 }

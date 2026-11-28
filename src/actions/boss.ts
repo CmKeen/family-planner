@@ -7,7 +7,7 @@ import { nextWeekStart } from '@/domain/time';
 import { appAi } from '@/services/app';
 import { regenerateToken, requireBoss } from '@/services/identity';
 import { updateSettings } from '@/services/settings';
-import { acceptAlternative, createDraft, lockWeek, releaseWeek, setMealDish } from '@/services/week';
+import { acceptAlternative, createDraft, dismissAlternative, lockWeek, releaseWeek, setMealDish } from '@/services/week';
 import { notifyWeekLocked, notifyMenuReady } from '@/services/notifications';
 import { env } from '@/lib/env';
 
@@ -20,6 +20,12 @@ function refreshViews() {
 export async function acceptAlternativeAction(mealId: string): Promise<void> {
   await requireBoss();
   await acceptAlternative(getDb(), mealId);
+  refreshViews();
+}
+
+export async function dismissAlternativeAction(mealId: string): Promise<void> {
+  await requireBoss();
+  await dismissAlternative(getDb(), mealId);
   refreshViews();
 }
 

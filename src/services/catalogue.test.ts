@@ -8,8 +8,10 @@ import { createMember } from './identity';
 import {
   addAiDiscoveries,
   addDishesByName,
+  getDiscoveryFeedback,
   KosherError,
   loadCatalog,
+  setDiscoveryFeedback,
   marmitonSearchUrl,
   setOpinion,
   updateDish,
@@ -115,5 +117,18 @@ describe('catalogue', () => {
     ).rejects.toBeInstanceOf(KosherError);
     const ok = await updateDish(db, added[0].id, { kosherCategory: 'meat', ingredients: ['boeuf'], tags: ['festive'] });
     expect(ok.tags).toEqual(['festive']);
+  });
+});
+
+describe('discovery feedback', () => {
+  it('records one answer per member and lists them', async () => {
+    const kid = (await createMember(db, { name: 'Léo', role: 'member', color: '#111' })).member;
+    const { added } = await addDishesByName(db, fakeAi(), ['Bibimbap'], { status: 'discovery', createdBy: memberId }, photo);
+    await setDiscoveryFeedback(db, added[0].id, kid.id, false);
+    await setDiscoveryFeedback(db, added[0].id, kid.id, true);
+    await setDiscoveryFeedback(db, added[0].id, memberId, true);
+    const fb = await getDiscoveryFeedback(db, added[0].id);
+    expect(fb).toHaveLength(2);
+    expect(fb.find((f) => f.memberId === kid.id)?.keep).toBe(true);
   });
 });

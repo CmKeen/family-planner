@@ -1,69 +1,130 @@
-import Image from "next/image";
+import Link from 'next/link';
+import { Suspense } from 'react';
+import { getDb } from '@/db/client';
+import { BottomNav } from '@/components/BottomNav';
+import { EnablePush } from '@/components/EnablePush';
+import { NoIdentity } from '@/components/Screen';
+import { Badge, kindBadge } from '@/components/ui/Badge';
+import { DishPhoto } from '@/components/ui/DishPhoto';
+import { GlassCard } from '@/components/ui/GlassCard';
+import { MemberFaces } from '@/components/ui/MemberFaces';
+import { VoteBar } from '@/components/ui/VoteBar';
+import { formatLongDate } from '@/domain/format';
+import { brusselsTime } from '@/domain/time';
+import { getCurrentMember } from '@/services/identity';
+import { getToday, type TodayMeal } from '@/services/week';
+import { GenerateDraftButton } from './chef/GenerateDraftButton';
 
-export default function Home() {
+export default function TodayPage() {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <Suspense fallback={<div className="min-h-screen animate-pulse bg-ink" />}>
+      <Today />
+    </Suspense>
+  );
+}
+
+/** Lunch until 14:00 when there is one, then dinner. */
+function pickFocus(meals: TodayMeal[], now: Date): TodayMeal | undefined {
+  const lunch = meals.find((m) => m.slot === 'lunch');
+  const dinner = meals.find((m) => m.slot === 'dinner');
+  return brusselsTime(now) < '14:00' ? (lunch ?? dinner) : (dinner ?? lunch);
+}
+
+async function Today() {
+  const me = await getCurrentMember();
+  if (!me) return <NoIdentity />;
+  const now = new Date();
+  const today = await getToday(getDb(), now, me);
+  const focus = pickFocus(today.meals, now);
+  const dish = focus?.dish ?? null;
+  const badge = focus ? kindBadge(focus.kind) : null;
+
+  return (
+    <main className="relative min-h-screen overflow-hidden bg-ink text-white">
+      <div className="fixed inset-0 mx-auto max-w-[520px]">
+        {dish ? (
+          <DishPhoto url={dish.photoUrl} name={dish.name} />
+        ) : (
+          <div className="relative h-full w-full bg-[radial-gradient(120%_70%_at_50%_25%,#6E3B22_0%,#3B2A20_45%,#1A130F_100%)]">
+            <div className="absolute inset-x-0 top-[22%] flex justify-center text-[9rem] opacity-90 drop-shadow-[0_20px_40px_rgba(0,0,0,.45)]">
+              🍽️
+            </div>
+          </div>
+        )}
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,.45)_0%,rgba(0,0,0,0)_28%,rgba(0,0,0,.05)_45%,rgba(0,0,0,.82)_100%)]" />
+      </div>
+
+      <header className="safe-top relative z-10 flex items-center justify-between px-5 text-[13px] font-semibold">
+        <span>{formatLongDate(today.date)}</span>
+        <span>Salut {me.name} 👋</span>
+      </header>
+
+      <div className="relative z-10 mx-auto mt-3 px-4">
+        <EnablePush />
+      </div>
+
+      <section
+        className="fixed inset-x-0 z-10 mx-auto flex max-w-[520px] flex-col gap-2.5 px-3"
+        style={{ bottom: 'calc(5.25rem + env(safe-area-inset-bottom))' }}
+      >
+        <GlassCard>
+          {focus && dish ? (
+            <>
+              <div className="text-[11px] uppercase tracking-[.14em] opacity-85">
+                {focus.slot === 'lunch' ? 'Ce midi' : 'Ce soir'}
+              </div>
+              <h2 className="font-display mt-1 text-[28px] font-bold leading-[1.05]">{dish.name}</h2>
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                <Badge kind="temps">⏱ {dish.prepMinutes} min</Badge>
+                <Badge kind={dish.status === 'discovery' ? 'decouverte' : 'classique'} />
+                {badge && <Badge kind={badge} />}
+              </div>
+              <div className="mt-3">
+                <MemberFaces present={focus.present} absent={focus.absent} />
+              </div>
+              {dish.recipeUrl && (
+                <a href={dish.recipeUrl} target="_blank" rel="noreferrer" className="mt-3 inline-block text-[13px] font-semibold underline underline-offset-4">
+                  Voir une recette ↗
+                </a>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="text-[11px] uppercase tracking-[.14em] opacity-85">Aujourd’hui</div>
+              <h2 className="font-display mt-1 text-[26px] font-bold leading-tight">
+                {focus?.emptyReason ?? 'Pas de repas prévu 🌙'}
+              </h2>
+              {!today.votingWeek && me.role === 'boss' && (
+                <div className="mt-3">
+                  <GenerateDraftButton />
+                </div>
+              )}
+            </>
+          )}
+          {today.tomorrow && (
+            <div className="mt-3.5 flex items-center justify-between border-t border-white/25 pt-3 text-[13px]">
+              <span>
+                <span className="text-[11px] uppercase tracking-[.14em] opacity-85">Demain</span>&nbsp;{' '}
+                {today.tomorrow.dish?.name ?? 'Pas de repas prévu'}
+              </span>
+              <Link href="/semaine" aria-label="Voir la semaine">
+                →
+              </Link>
+            </div>
+          )}
+        </GlassCard>
+
+        {today.votingWeek && (
+          <VoteBar
+            deadlineAt={today.votingWeek.deadlineAt}
+            hasReacted={today.votingWeek.viewerHasReacted}
+            href={today.votingWeek.status === 'preview' ? '/chef' : '/semaine'}
+            title={today.votingWeek.status === 'preview' ? 'Brouillon à relire' : 'Semaine prochaine'}
+          />
+        )}
+      </section>
+
+      <BottomNav isBoss={me.role === 'boss'} />
+    </main>
   );
 }

@@ -12,6 +12,8 @@ import {
   addComment,
   autoLock,
   createDraft,
+  dismissAlternative,
+  getActiveWeekId,
   declareAbsence,
   getToday,
   getWeekView,
@@ -159,6 +161,20 @@ describe('reactions and alternatives', () => {
   });
 });
 
+describe('dismissAlternative', () => {
+  it('keeps the original and clears the proposal', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    await vote(db, m.id, fam.kid1.id, 'down');
+    await refreshAlternative(db, ai, m.id);
+    await dismissAlternative(db, m.id);
+    const after = await mealAt(week.id, '2026-12-07', 'dinner');
+    expect(after.dishId).toBe(m.dishId);
+    expect(after.alternativeDishId).toBeNull();
+    expect(after.alternativeReason).toBeNull();
+  });
+});
+
 describe('autoLock', () => {
   it('autoLock accepts alternative only when downvoted', async () => {
     const week = await createDraft(db, ai, WEEK, NOW);
@@ -225,3 +241,14 @@ describe('views', () => {
   });
 });
 
+
+describe('getActiveWeekId', () => {
+  it('prefers the week being voted on, then the upcoming locked week, then the current week', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    expect(await getActiveWeekId(db, NOW, fam.kid1)).toBe(week.id);
+    await lockWeek(db, week.id, fam.mum.id);
+    expect(await getActiveWeekId(db, new Date('2026-12-06T18:00:00Z'), fam.kid1)).toBe(week.id);
+    expect(await getActiveWeekId(db, new Date('2026-12-09T12:00:00Z'), fam.kid1)).toBe(week.id);
+    expect(await getActiveWeekId(db, new Date('2026-12-15T12:00:00Z'), fam.kid1)).toBeNull();
+  });
+});
