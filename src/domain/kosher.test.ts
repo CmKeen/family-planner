@@ -24,6 +24,13 @@ describe('checkKosher', () => {
     expect(checkKosher(dish({ name: 'Risotto aux CREVETTES' }), rules).ok).toBe(false);
   });
 
+  it('accepts kosher substitutes of forbidden charcuterie', () => {
+    for (const ing of ['lardons de dinde', 'jambon de dinde', 'bacon de boeuf', 'chorizo de volaille', 'saucisson de bœuf']) {
+      expect(checkKosher(dish({ kosherCategory: 'meat', ingredients: [ing] }), rules).ok, ing).toBe(true);
+    }
+    expect(checkKosher(dish({ kosherCategory: 'meat', ingredients: ['lardons fumés'] }), rules).ok).toBe(false);
+  });
+
   it('flags meat-dairy mix', () => {
     for (const ing of ['beurre', 'parmesan', 'crème fraîche']) {
       const r = checkKosher(dish({ kosherCategory: 'meat', ingredients: ['boeuf', ing] }), rules);
@@ -64,5 +71,15 @@ describe('mealCompatible', () => {
     expect(mealCompatible('parve', 'shabbat')).toBe(false);
     expect(mealCompatible('meat', 'shabbat')).toBe(true);
     expect(mealCompatible('dairy', 'normal')).toBe(true);
+  });
+});
+
+describe('substitutes are scoped to the qualified word', () => {
+  it('still flags a forbidden item next to a kosher substitute', () => {
+    const r = checkKosher(
+      { name: 'Pâtes aux lardons de dinde et crevettes', ingredients: [], kosherCategory: 'meat', tags: [] },
+      { forbiddenIngredients: DEFAULT_FORBIDDEN_INGREDIENTS, forbidFishWithMeat: false },
+    );
+    expect(r.ok).toBe(false);
   });
 });

@@ -1,0 +1,117 @@
+import type { KosherRules } from '@/domain/kosher';
+import type { CatalogDish, PlanInput } from '@/domain/planner';
+import { DISH_TAGS } from '@/domain/types';
+
+const KOSHER_RULES = (rules: KosherRules) => `RÈGLES CASHER (absolues, jamais d'exception) :
+- Ingrédients interdits : ${rules.forbiddenIngredients.join(', ')}.
+- Seuls les poissons à nageoires ET écailles sont permis.
+- Jamais de viande (la volaille compte comme viande) et de produit laitier dans le même plat.
+${rules.forbidFishWithMeat ? '- Jamais de poisson et de viande dans le même plat.\n' : ''}- Chaque plat est classé : "meat" (viande/volaille), "dairy" (laitier) ou "parve" (ni l'un ni l'autre).`;
+
+const SLOT_KINDS = `TYPES DE REPAS :
+- "shabbat" : dîner du vendredi soir, repas de fête un peu plus soigné, OBLIGATOIREMENT à base de viande (plat taggé "festive").
+- "keeps_warm" : déjeuner du samedi, aucune cuisson le samedi : le plat doit rester bon des heures sur une plaque chauffante (tag "keeps_warm" : ragoûts, tfina/cholent, viandes braisées, riz, kugels…).
+- "simple" : dîner du samedi, froid/préparé la veille ou très rapide.
+- "quick" : soir chargé, plat rapide (≤ 30 min ou tag "quick").
+- "normal" : repas ordinaire.
+- Le vendredi la mère cuisine le dîner de Shabbat ET le déjeuner du samedi : garde ce duo raisonnable (un élaboré, un simple).`;
+
+function compactCatalog(catalog: CatalogDish[], memberNames: Record<string, string>) {
+  return catalog.map((c) => ({
+    id: c.id,
+    name: c.name,
+    status: c.status,
+    category: c.kosherCategory,
+    tags: c.tags,
+    prep: c.prepMinutes,
+    lastEaten: c.lastEatenOn,
+    opinions: Object.fromEntries(Object.entries(c.opinions).map(([m, o]) => [memberNames[m] ?? m, o])),
+  }));
+}
+
+export function planPrompts(input: PlanInput, memberNames: Record<string, string> = {}) {
+  const system = `Tu es le planificateur de repas d'une famille juive belge de 4 personnes (2 parents, 2 ados de 13 et 15 ans) qui mange casher.
+Ton but : un menu de la semaine que tout le monde aura envie de manger, varié, qui soulage la mère qui cuisine.
+
+${SLOT_KINDS}
+
+RÈGLES :
+- Utilise UNIQUEMENT des "id" du catalogue fourni. N'invente jamais de plat.
+- Un plat au plus une fois dans la semaine.
+- Évite les plats mangés ces ${input.settings.varietyWeeks} dernières semaines ("lastEaten"), sauf s'il n'y a pas d'autre choix.
+- Tiens compte des avis des personnes présentes à chaque repas (love > like > rien > dislike). Un plat que tous les présents n'aiment pas est interdit.
+- Exactement ${input.settings.discoveriesPerWeek} plat(s) "discovery" maximum, uniquement sur des repas "normal".
+- Si aucun plat ne convient à un repas, mets "dishId": null et explique en français dans "emptyReason".
+
+Réponds UNIQUEMENT en JSON : {"meals":[{"date":"YYYY-MM-DD","slot":"lunch"|"dinner","dishId":"<id>"|null,"emptyReason"?:"..."}]} avec une entrée par repas demandé.`;
+
+  const user = JSON.stringify({
+    repas: input.slots.map((s) => ({
+      date: s.date,
+      jour: s.weekday,
+      slot: s.slot,
+      type: s.kind,
+      presents: s.presentMemberIds.map((m) => memberNames[m] ?? m),
+    })),
+    catalogue: compactCatalog(input.catalog, memberNames),
+  });
+  return { system, user };
+}
+
+export function enrichPrompts(name: string, rules: KosherRules, sourceText?: string) {
+  const system = `Tu aides une famille belge qui mange casher à remplir son catalogue de plats.
+On te donne le nom d'un plat (et parfois le texte d'une recette). Décris-le en français.
+
+${KOSHER_RULES(rules)}
+
+Si le plat n'est pas casher tel quel, ADAPTE-LE avec des substitutions courantes (crème → crème végétale dans un plat de viande, lardons → dinde fumée, crevettes → poisson casher, beurre → huile ou margarine…), décris la version adaptée, mets "adaptation.changed": true et explique le changement dans "adaptation.note".
+Si une adaptation raisonnable est impossible, remplis "rejected": {"reason": "..."}.
+
+Tags possibles (uniquement ceux-ci) : ${DISH_TAGS.join(', ')}.
+- "festive" : digne d'un dîner de Shabbat. "keeps_warm" : reste bon des heures sur une plaque chauffante. "quick" : ≤ 30 min.
+
+Réponds UNIQUEMENT en JSON : {"name","description" (une phrase appétissante),"ingredients" (principaux, en français),"kosherCategory":"meat"|"dairy"|"parve","tags":[],"prepMinutes":nombre,"adaptation":{"changed":bool,"note":string|null},"rejected":null|{"reason":string}}`;
+  const user = sourceText ? `Plat : ${name}\n\nRecette source :\n${sourceText.slice(0, 6000)}` : `Plat : ${name}`;
+  return { system, user };
+}
+
+export function alternativePrompts(
+  input: PlanInput & { date: string; slot: string; excludeDishIds: string[]; reasons: string[] },
+  memberNames: Record<string, string> = {},
+) {
+  const target = input.slots.find((s) => s.date === input.date && s.slot === input.slot);
+  const system = `Tu es le planificateur de repas d'une famille qui mange casher. Un repas du menu ne plaît pas : propose UN autre plat du catalogue.
+
+${SLOT_KINDS}
+
+- Utilise uniquement un "id" du catalogue, jamais un id de la liste "exclus".
+- Tiens compte des raisons données et des avis des présents.
+Réponds UNIQUEMENT en JSON : {"dishId":"<id>"|null,"reason":"<une phrase courte en français pour la mère, ex. « Plus léger, et Léo adore »>"}`;
+  const user = JSON.stringify({
+    repas: target && {
+      date: target.date,
+      slot: target.slot,
+      type: target.kind,
+      presents: target.presentMemberIds.map((m) => memberNames[m] ?? m),
+    },
+    raisons: input.reasons,
+    exclus: input.excludeDishIds,
+    catalogue: compactCatalog(input.catalog, memberNames),
+  });
+  return { system, user };
+}
+
+export function discoveryPrompts(catalog: CatalogDish[], count: number, rules: KosherRules) {
+  const system = `Tu proposes des nouveautés à une famille belge (2 parents, 2 ados de 13 et 15 ans) qui mange casher et tourne en rond avec ses plats habituels.
+Propose ${count} plat(s) nouveau(x), faisables en semaine avec des produits de supermarché (la viande vient d'un boucher casher), inspirés de ce qu'ils aiment déjà mais qui changent vraiment (cuisines du monde, recettes tendance type HelloFresh).
+N'en propose aucun qui ressemble à un plat déjà au catalogue.
+
+${KOSHER_RULES(rules)}
+
+Tags possibles : ${DISH_TAGS.join(', ')}.
+Réponds UNIQUEMENT en JSON : {"dishes":[{"name","description","ingredients","kosherCategory","tags","prepMinutes","adaptation":{"changed":false,"note":null},"rejected":null}]}`;
+  const user = JSON.stringify({
+    catalogue: catalog.map((c) => ({ name: c.name, aime: Object.values(c.opinions).filter((o) => o === 'love').length })),
+  });
+  return { system, user };
+}

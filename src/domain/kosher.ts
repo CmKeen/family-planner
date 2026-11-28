@@ -35,6 +35,9 @@ const DAIRY_MARKERS = [
 /** Qualifiers that turn a dairy-sounding word into a plant-based (parve) product. */
 const PLANT_QUALIFIERS = ['végétale', 'végétal', 'de coco', "d'avoine", 'de soja', "d'amande", 'de riz', 'de cacahuète', 'de cacahuete'];
 
+/** "lardons de dinde", "bacon de bœuf"…: kosher versions of otherwise forbidden charcuterie. */
+const KOSHER_SUBSTITUTE_QUALIFIERS = ['de dinde', 'de boeuf', 'de veau', 'de volaille', 'de poulet', "d'agneau", 'vegetal', 'vegetale', 'vegan'];
+
 const MEAT_MARKERS = [
   'boeuf', 'bœuf', 'veau', 'agneau', 'poulet', 'dinde', 'canard', 'volaille', 'viande', 'steak',
   'merguez', 'saucisse', 'kefta', 'pastrami', 'escalope', 'haché', 'côte', 'gigot', 'pintade',
@@ -71,6 +74,14 @@ function isPlantBased(text: string): boolean {
   return PLANT_QUALIFIERS.some((q) => normalize(text).includes(normalize(q)));
 }
 
+/** Like containsTerm, but "lardons de dinde" (term directly followed by a kosher qualifier) doesn't count. */
+function containsForbidden(text: string, term: string): boolean {
+  const t = normalize(term);
+  const qualifiers = KOSHER_SUBSTITUTE_QUALIFIERS.map((q) => escapeRegex(normalize(q))).join('|');
+  const re = new RegExp(`(^|[^a-z0-9])${escapeRegex(t)}[sx]?(?=$|[^a-z0-9])(?! +(?:${qualifiers}))`);
+  return re.test(normalize(text));
+}
+
 function hasDairy(texts: string[]): boolean {
   return texts.some((t) => !isPlantBased(t) && DAIRY_MARKERS.some((m) => containsTerm(t, m)));
 }
@@ -87,7 +98,7 @@ export function checkKosher(
   const texts = [d.name, ...d.ingredients];
 
   for (const ingredient of rules.forbiddenIngredients) {
-    if (texts.some((t) => containsTerm(t, ingredient))) {
+    if (texts.some((t) => containsForbidden(t, ingredient))) {
       violations.push({ kind: 'forbidden_ingredient', ingredient });
     }
   }
