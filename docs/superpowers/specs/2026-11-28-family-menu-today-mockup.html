@@ -1,0 +1,76 @@
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  .phones { display:flex; gap:28px; flex-wrap:wrap; justify-content:center; margin-top:18px; }
+  .phonewrap { display:flex; flex-direction:column; align-items:center; gap:12px; cursor:pointer; padding:10px; border-radius:28px; border:2px solid transparent; transition:.2s; }
+  .phonewrap.selected { border-color: var(--selected-border); background: var(--selected-bg); }
+  .phone { width:300px; height:620px; border-radius:40px; overflow:hidden; position:relative; box-shadow:0 20px 50px rgba(0,0,0,.25); border:8px solid #111;
+    font-family:Inter, sans-serif; color:#fff; background-color:#3b5d3a; background-size:cover; background-position:center; }
+  .cap { text-align:center; max-width:300px; }
+  .cap h3 { margin-bottom:4px; }
+  .cap p { color: var(--text-secondary); font-size:14px; }
+  .shade { position:absolute; inset:0; background:linear-gradient(180deg, rgba(0,0,0,.45) 0%, rgba(0,0,0,0) 28%, rgba(0,0,0,.05) 45%, rgba(0,0,0,.8) 100%); }
+  .top { position:absolute; top:22px; left:18px; right:18px; display:flex; justify-content:space-between; align-items:center; font-size:13px; font-weight:600; }
+  .glass { border-radius:26px; padding:16px; background:rgba(255,255,255,.16); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border:1px solid rgba(255,255,255,.25); }
+  .k { font-size:11px; text-transform:uppercase; letter-spacing:.14em; opacity:.85; }
+  h2.d { font-family:Fraunces, serif; font-size:27px; font-weight:700; margin-top:4px; line-height:1.05; }
+  .row { display:flex; gap:12px; margin-top:8px; font-size:13px; opacity:.92; }
+  .faces { display:flex; gap:5px; margin-top:10px; align-items:center; font-size:12px; opacity:.95; }
+  .face { width:24px; height:24px; border-radius:50%; background:rgba(255,255,255,.9); color:#2B211A; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:11px; }
+  .face.off { background:rgba(255,255,255,.25); color:#fff; text-decoration:line-through; }
+  .votebar { display:flex; justify-content:space-between; align-items:center; background:#F6EFE4; color:#2B211A; border-radius:22px; padding:13px 14px; box-shadow:0 8px 24px rgba(0,0,0,.35); }
+  .votebar b { font-family:Fraunces, serif; font-size:16px; display:block; }
+  .votebar small { font-size:12px; color:#6b5a4c; }
+  .btn { background:#B5562F; color:#fff; padding:9px 14px; border-radius:14px; font-weight:800; font-size:14px; }
+  .dot { display:inline-block; width:8px; height:8px; background:#FF5A3C; border-radius:50%; margin-right:6px; box-shadow:0 0 0 4px rgba(255,90,60,.3); }
+
+  /* V1 */
+  .v1 { background-image:url('https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=700'); }
+  .v1 .stack { position:absolute; left:12px; right:12px; bottom:12px; display:flex; flex-direction:column; gap:10px; }
+
+  /* V2 */
+  .v2 { background-image:url('https://images.unsplash.com/photo-1565557623262-b51c2513a641?w=700'); }
+  .v2 .banner { position:absolute; top:58px; left:12px; right:12px; }
+  .v2 .banner .votebar { background:#B5562F; color:#fff; }
+  .v2 .banner .votebar small { color:rgba(255,255,255,.85); }
+  .v2 .banner .btn { background:#fff; color:#B5562F; }
+  .v2 .glass { position:absolute; left:12px; right:12px; bottom:12px; }
+  .v2 .tom { margin-top:12px; padding-top:12px; border-top:1px solid rgba(255,255,255,.25); display:flex; justify-content:space-between; font-size:13px; }
+</style>
+
+<h2>Le look de C + le bouton Voter de A</h2>
+<p class="subtitle">Two ways to merge them. The difference is where the vote button lives. Which one would your daughter tap?</p>
+
+<div class="phones">
+  <div class="phonewrap" data-choice="vote-bottom" onclick="toggleSelect(this)">
+    <div class="phone v1">
+      <div class="shade"></div>
+      <div class="top"><span>Jeudi 4 déc.</span><span>Salut Emma 👋</span></div>
+      <div class="stack">
+        <div class="glass">
+          <div class="k">Ce soir</div>
+          <h2 class="d">Bowl saumon, avocat & sésame</h2>
+          <div class="row"><span>⏱ 25 min</span><span>✨ Découverte</span></div>
+          <div class="faces"><div class="face">M</div><div class="face">O</div><div class="face">E</div><div class="face off">L</div>&nbsp;Léo au foot</div>
+        </div>
+        <div class="votebar"><div><b><span class="dot"></span>Semaine prochaine</b><small>Ton avis avant dimanche 18h</small></div><span class="btn">Voter</span></div>
+      </div>
+    </div>
+    <div class="cap"><h3>1 · Vote button at the bottom</h3><p>Today's dish on top, with the big Vote bar always under your thumb.</p></div>
+  </div>
+
+  <div class="phonewrap" data-choice="vote-top" onclick="toggleSelect(this)">
+    <div class="phone v2">
+      <div class="shade"></div>
+      <div class="top"><span>Jeudi 4 déc.</span><span>Salut Emma 👋</span></div>
+      <div class="banner"><div class="votebar"><div><b>🗳 C'est l'heure de voter !</b><small>Plus que 2 jours · 4 plats à noter</small></div><span class="btn">Go</span></div></div>
+      <div class="glass">
+        <div class="k">Ce soir</div>
+        <h2 class="d">Curry de poulet coco</h2>
+        <div class="row"><span>⏱ 30 min</span><span>❤️ Un classique</span></div>
+        <div class="faces"><div class="face">M</div><div class="face">O</div><div class="face">E</div><div class="face off">L</div>&nbsp;Léo au foot</div>
+        <div class="tom"><span><span class="k">Demain</span>&nbsp; Croque-monsieur</span><span>→</span></div>
+      </div>
+    </div>
+    <div class="cap"><h3>2 · Vote banner at the top</h3><p>When voting is open, a bright banner at the top. It disappears once the week is locked.</p></div>
+  </div>
+</div>
