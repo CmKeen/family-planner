@@ -28,6 +28,7 @@ export const EnrichmentSchema = z.object({
     .object({ changed: z.boolean(), note: z.string().nullable().default(null) })
     .default({ changed: false, note: null }),
   rejected: z.object({ reason: z.string() }).nullable().default(null),
+  photoQuery: z.string().optional(),
 });
 
 export const AlternativeResponseSchema = z.object({

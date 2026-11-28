@@ -66,7 +66,6 @@ async function Meal({ params }: { params: Promise<{ mealId: string }> }) {
       </div>
 
       {dish?.description && <p className="mb-3 text-[15px] leading-relaxed">{dish.description}</p>}
-      {dish?.adaptationNote && <p className="mb-3 rounded-2xl bg-cream-deep px-3 py-2 text-[13px]">✡️ Adapté casher : {dish.adaptationNote}</p>}
       {dish?.recipeUrl && (
         <a href={dish.recipeUrl} target="_blank" rel="noreferrer" className="mb-4 inline-block font-semibold text-terracotta underline underline-offset-4">
           Voir une recette ↗

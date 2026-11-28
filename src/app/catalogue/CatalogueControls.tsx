@@ -5,6 +5,7 @@ import {
   addDishesAction,
   archiveDishAction,
   promoteDishAction,
+  reenrichDishAction,
   setOpinionAction,
   suggestDiscoveriesAction,
   updateDishAction,
@@ -119,7 +120,15 @@ const TAG_FR: Record<string, string> = {
 export function BossDishTools({
   dish,
 }: {
-  dish: { id: string; status: string; kosherCategory: KosherCategory; tags: string[]; prepMinutes: number; ingredients: string[] };
+  dish: {
+    id: string;
+    status: string;
+    kosherCategory: KosherCategory;
+    tags: string[];
+    prepMinutes: number;
+    ingredients: string[];
+    adaptationNote: string | null;
+  };
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -130,6 +139,7 @@ export function BossDishTools({
     <details className="mt-2 text-[14px]">
       <summary className="cursor-pointer text-ink-soft">Modifier</summary>
       <div className="mt-2 space-y-2">
+        {dish.adaptationNote && <p className="text-[12px] text-ink-soft">Adapté : {dish.adaptationNote}</p>}
         <div className="flex items-center gap-2">
           <select value={category} onChange={(e) => setCategory(e.target.value as KosherCategory)} className="rounded-xl bg-cream px-2 py-1.5">
             <option value="meat">🥩 Viande</option>
@@ -167,6 +177,19 @@ export function BossDishTools({
             className="rounded-xl bg-ink px-3 py-1.5 font-bold text-cream"
           >
             Enregistrer
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() =>
+              start(async () => {
+                const r = await reenrichDishAction(dish.id);
+                setError(r.ok ? null : r.error);
+              })
+            }
+            className="rounded-xl bg-cream-deep px-3 py-1.5 font-bold"
+          >
+            {pending ? '…' : '✨ Refaire la fiche'}
           </button>
           {dish.status === 'discovery' && (
             <button type="button" disabled={pending} onClick={() => start(() => promoteDishAction(dish.id))} className="rounded-xl bg-cream-deep px-3 py-1.5 font-bold">

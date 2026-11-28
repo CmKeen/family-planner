@@ -13,6 +13,7 @@ import {
   loadCatalog,
   setDiscoveryFeedback,
   marmitonSearchUrl,
+  reenrichDish,
   setOpinion,
   updateDish,
 } from './catalogue';
@@ -158,5 +159,40 @@ describe('review fixes: kosher is re-checked', () => {
     const fixed = await updateDish(db, r.added[0].id, { kosherCategory: 'dairy' });
     expect(fixed.needsReview).toBe(false);
     expect(await loadCatalog(db, { forDate: '2026-12-07' })).toHaveLength(1);
+  });
+});
+
+describe('dish sheets', () => {
+  it('searches the photo with the English query from the enrichment', async () => {
+    const queries: string[] = [];
+    const ai = fakeAi({ 'Gratin de chou-fleur au saumon': { photoQuery: 'salmon cauliflower gratin' } });
+    await addDishesByName(db, ai, ['Gratin de chou-fleur au saumon'], { status: 'classic', createdBy: memberId }, async (q) => {
+      queries.push(q);
+      return null;
+    });
+    expect(queries).toEqual(['salmon cauliflower gratin']);
+  });
+
+  it('refaire la fiche: re-describes a dish, keeps its name, replaces its photo and clears a stale note', async () => {
+    const first = fakeAi({ Gratin: { kosherCategory: 'parve', adaptation: { changed: true, note: 'Crème remplacée' }, name: 'Gratin' } });
+    const { added } = await addDishesByName(db, first, ['Gratin'], { status: 'classic', createdBy: memberId }, photo);
+    const second = fakeAi({
+      Gratin: { description: 'Fondant sous une croûte dorée', kosherCategory: 'dairy', ingredients: ['chou-fleur', 'saumon', 'crème'], photoQuery: 'gratin' },
+    });
+    const d = await reenrichDish(db, second, added[0].id, async (q) => `https://img/${q}`);
+    expect(d).toMatchObject({
+      name: 'Gratin',
+      description: 'Fondant sous une croûte dorée',
+      kosherCategory: 'dairy',
+      adaptationNote: null,
+      photoUrl: 'https://img/gratin',
+      needsReview: false,
+    });
+  });
+
+  it('refaire la fiche refuses a result that is not kosher', async () => {
+    const { added } = await addDishesByName(db, fakeAi(), ['Tacos'], { status: 'classic', createdBy: memberId }, photo);
+    const bad = fakeAi({ Tacos: { kosherCategory: 'meat', ingredients: ['boeuf', 'cheddar'] } });
+    await expect(reenrichDish(db, bad, added[0].id, photo)).rejects.toBeInstanceOf(KosherError);
   });
 });

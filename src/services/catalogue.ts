@@ -44,7 +44,7 @@ async function insertEnriched(
       adaptationNote: e.adaptation.changed ? e.adaptation.note : null,
       needsReview: e.needsReview ?? false,
       recipeUrl: opts.status === 'discovery' ? marmitonSearchUrl(e.name) : null,
-      photoUrl: await photos(e.name),
+      photoUrl: await photos(e.photoQuery || e.name),
       createdBy: opts.createdBy,
     })
     .onConflictDoNothing()
@@ -186,4 +186,31 @@ export async function setDiscoveryFeedback(db: Db, dishId: string, memberId: str
 export async function getDiscoveryFeedback(db: Db, dishId: string): Promise<{ memberId: string; keep: boolean }[]> {
   const rows = await db.select().from(discoveryFeedback).where(eq(discoveryFeedback.dishId, dishId));
   return rows.map((r) => ({ memberId: r.memberId, keep: r.keep }));
+}
+
+/** "Refaire la fiche": asks the AI to describe an existing dish again (keeps its name) and finds a new photo. */
+export async function reenrichDish(db: Db, ai: Ai, dishId: string, photos: PhotoFinder = findPhoto): Promise<Dish> {
+  const [current] = await db.select().from(dishes).where(eq(dishes.id, dishId));
+  if (!current) throw new Error('Plat introuvable');
+  const rules = await kosherRules(db);
+  const e = await ai.enrichDish(current.name, rules);
+  if (e.rejected) throw new KosherError(e.rejected.reason);
+  if (e.needsReview) throw new Error('L’IA ne répond pas, réessaie plus tard');
+  const check = checkKosher({ ...e, name: current.name }, rules);
+  if (!check.ok) throw new KosherError(check.violations.map(describeViolation).join(' · '));
+  const [row] = await db
+    .update(dishes)
+    .set({
+      description: e.description,
+      ingredients: e.ingredients,
+      kosherCategory: e.kosherCategory,
+      tags: e.tags,
+      prepMinutes: e.prepMinutes,
+      adaptationNote: e.adaptation.changed ? e.adaptation.note : null,
+      photoUrl: (await photos(e.photoQuery || current.name)) ?? current.photoUrl,
+      needsReview: false,
+    })
+    .where(eq(dishes.id, dishId))
+    .returning();
+  return row;
 }

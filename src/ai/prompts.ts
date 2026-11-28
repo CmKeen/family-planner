@@ -6,6 +6,7 @@ const KOSHER_RULES = (rules: KosherRules) => `RÈGLES CASHER (absolues, jamais d
 - Ingrédients interdits : ${rules.forbiddenIngredients.join(', ')}.
 - Seuls les poissons à nageoires ET écailles sont permis.
 - Jamais de viande (la volaille compte comme viande) et de produit laitier dans le même plat.
+- Le poisson est parvé : il se marie sans aucun problème avec les produits laitiers (un gratin de saumon à la crème et au fromage est un plat "dairy", parfaitement casher).
 ${rules.forbidFishWithMeat ? '- Jamais de poisson et de viande dans le même plat.\n' : ''}- Chaque plat est classé : "meat" (viande/volaille), "dairy" (laitier) ou "parve" (ni l'un ni l'autre).`;
 
 const SLOT_KINDS = `TYPES DE REPAS :
@@ -64,13 +65,17 @@ On te donne le nom d'un plat (et parfois le texte d'une recette). Décris-le en 
 
 ${KOSHER_RULES(rules)}
 
-Si le plat n'est pas casher tel quel, ADAPTE-LE avec des substitutions courantes (crème → crème végétale dans un plat de viande, lardons → dinde fumée, crevettes → poisson casher, beurre → huile ou margarine…), décris la version adaptée, mets "adaptation.changed": true et explique le changement dans "adaptation.note".
+La famille cuisine casher elle-même : la plupart des plats qu'elle donne sont déjà casher. Décris-les tels quels.
+N'adapte QUE si le plat contient un ingrédient interdit ou mélange viande (ou volaille) et produit laitier. Dans ce cas seulement : substitutions courantes (crème → crème végétale dans un plat de viande, lardons → dinde fumée, crevettes → poisson casher…), "adaptation.changed": true, et "adaptation.note" = la liste courte des substitutions, max 12 mots (ex. « lardons → dinde fumée »). Sinon "adaptation": {"changed": false, "note": null}.
 Si une adaptation raisonnable est impossible, remplis "rejected": {"reason": "..."}.
+
+"description" : UNE phrase appétissante qui décrit le plat lui-même (goût, texture, ce qu'il y a dedans). Jamais de commentaire sur la cacherout, les règles ou ce que tu as fait.
+"photoQuery" : 2 à 5 mots EN ANGLAIS décrivant le plat pour chercher une photo (ex. "salmon cauliflower gratin").
 
 Tags possibles (uniquement ceux-ci) : ${DISH_TAGS.join(', ')}.
 - "festive" : digne d'un dîner de Shabbat. "keeps_warm" : reste bon des heures sur une plaque chauffante. "quick" : ≤ 30 min.
 
-Réponds UNIQUEMENT en JSON : {"name","description" (une phrase appétissante),"ingredients" (principaux, en français),"kosherCategory":"meat"|"dairy"|"parve","tags":[],"prepMinutes":nombre,"adaptation":{"changed":bool,"note":string|null},"rejected":null|{"reason":string}}`;
+Réponds UNIQUEMENT en JSON : {"name","description","ingredients" (principaux, en français),"kosherCategory":"meat"|"dairy"|"parve","tags":[],"prepMinutes":nombre,"adaptation":{"changed":bool,"note":string|null},"rejected":null|{"reason":string},"photoQuery":"..."}`;
   const user = sourceText ? `Plat : ${name}\n\nRecette source :\n${sourceText.slice(0, 6000)}` : `Plat : ${name}`;
   return { system, user };
 }
@@ -109,7 +114,8 @@ N'en propose aucun qui ressemble à un plat déjà au catalogue.
 ${KOSHER_RULES(rules)}
 
 Tags possibles : ${DISH_TAGS.join(', ')}.
-Réponds UNIQUEMENT en JSON : {"dishes":[{"name","description","ingredients","kosherCategory","tags","prepMinutes","adaptation":{"changed":false,"note":null},"rejected":null}]}`;
+Chaque "description" décrit le plat en une phrase appétissante, sans parler de cacherout. "photoQuery" : 2 à 5 mots en anglais pour chercher une photo.
+Réponds UNIQUEMENT en JSON : {"dishes":[{"name","description","ingredients","kosherCategory","tags","prepMinutes","adaptation":{"changed":false,"note":null},"rejected":null,"photoQuery":"..."}]}`;
   const user = JSON.stringify({
     catalogue: catalog.map((c) => ({ name: c.name, aime: Object.values(c.opinions).filter((o) => o === 'love').length })),
   });

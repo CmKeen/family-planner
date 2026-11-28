@@ -10,6 +10,7 @@ import {
   addDishesByName,
   archiveDish,
   promoteToClassic,
+  reenrichDish,
   setOpinion,
   updateDish,
   type DishPatch,
@@ -58,6 +59,18 @@ export async function updateDishAction(dishId: string, patch: DishPatch): Promis
   await requireBoss();
   try {
     await updateDish(getDb(), dishId, patch);
+    revalidatePath('/catalogue');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Erreur' };
+  }
+}
+
+export async function reenrichDishAction(dishId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireBoss();
+  const db = getDb();
+  try {
+    await reenrichDish(db, await appAi(db), dishId);
     revalidatePath('/catalogue');
     return { ok: true };
   } catch (e) {

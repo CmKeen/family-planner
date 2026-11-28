@@ -18,6 +18,8 @@ export interface DishEnrichment {
   rejected: { reason: string } | null;
   /** True when the dish could not be described (no AI): a boss must check it before it is planned. */
   needsReview?: boolean;
+  /** Short English description used to search a photo ("salmon cauliflower gratin"). */
+  photoQuery?: string;
 }
 
 export type AlternativeRequest = PlanInput & {

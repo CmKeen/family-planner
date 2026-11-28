@@ -155,3 +155,22 @@ describe('ai.suggestAlternative', () => {
     expect(r).toEqual({ dishId: 'plat3', reason: 'Plus léger', source: 'ai' });
   });
 });
+
+describe('enrichment prompt', () => {
+  it('tells the AI that fish with dairy is fine and not to adapt kosher dishes', async () => {
+    let system = '';
+    const client = fakeClient((s) => {
+      system = s;
+      return { name: 'x', kosherCategory: 'dairy', prepMinutes: 30 };
+    });
+    await createAi(client).enrichDish('Gratin de saumon', rules);
+    expect(system).toMatch(/poisson est parvé/i);
+    expect(system).toMatch(/N'adapte QUE/);
+    expect(system).toMatch(/photoQuery/);
+  });
+
+  it('keeps the English photo query', async () => {
+    const r = await createAi(fakeClient(() => ({ name: 'x', kosherCategory: 'dairy', prepMinutes: 30, photoQuery: 'salmon gratin' }))).enrichDish('x', rules);
+    expect(r.photoQuery).toBe('salmon gratin');
+  });
+});

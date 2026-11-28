@@ -77,7 +77,6 @@ async function Catalogue({ searchParams }: { searchParams: Promise<Record<string
                     ⚠️ À vérifier par un parent (catégorie casher, temps) avant d’être proposé
                   </div>
                 )}
-                {d.adaptationNote && <div className="mb-2 text-[12px]">✡️ {d.adaptationNote}</div>}
                 <OpinionButtons dishId={d.id} mine={opinionOf(d.id)} />
                 {isBoss && <BossDishTools dish={d} />}
               </div>
