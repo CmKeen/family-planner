@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "setup:family": "tsx src/scripts/setup-family.ts"
+    "setup:family": "tsx --env-file-if-exists=.env.local src/scripts/setup-family.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
