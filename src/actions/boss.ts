@@ -7,7 +7,7 @@ import { nextWeekStart } from '@/domain/time';
 import { appAi } from '@/services/app';
 import { regenerateToken, requireBoss } from '@/services/identity';
 import { updateSettings } from '@/services/settings';
-import { acceptAlternative, dismissAlternative, lockWeek, releaseWeek, setMealDish } from '@/services/week';
+import { acceptAlternative, dismissAlternative, lockWeek, regenerateWeek, releaseWeek, setMealDish } from '@/services/week';
 import { draftAndAnnounce } from '@/services/tick';
 import { webPushSender } from '@/services/push';
 import { notifyWeekLocked, notifyMenuReady } from '@/services/notifications';
@@ -75,4 +75,12 @@ export async function regenerateLinkAction(memberId: string): Promise<string> {
   await requireBoss();
   const token = await regenerateToken(getDb(), memberId);
   return `${env().APP_URL.replace(/\/$/, '')}/m/${token}`;
+}
+
+/** "Refaire le menu" for a week not yet locked (e.g. after filling the catalogue). */
+export async function regenerateWeekAction(weekId: string): Promise<void> {
+  await requireBoss();
+  const db = getDb();
+  await regenerateWeek(db, await appAi(db), weekId, new Date());
+  refreshViews();
 }

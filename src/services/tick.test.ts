@@ -174,3 +174,11 @@ describe('review fixes: tick robustness', () => {
     expect(sent.filter((s) => s.title.includes('Tout le monde'))).toHaveLength(2);
   });
 });
+
+describe('first install', () => {
+  it('does not draft automatically while the catalogue is too small', async () => {
+    await db.delete(dishes);
+    expect(await tick('2026-12-04T17:00:00Z')).toEqual([]);
+    expect(await db.select().from(weeks)).toHaveLength(0);
+  });
+});

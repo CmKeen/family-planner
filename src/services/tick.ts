@@ -8,6 +8,7 @@ import { notifyBosses, notifyMenuReady, notifyWeekLocked } from './notifications
 import { notify, type Sender } from './push';
 import { getSettings } from './settings';
 import { autoLock, createDraft } from './week';
+import { loadCatalog } from './catalogue';
 
 
 const HOUR = 3600 * 1000;
@@ -54,6 +55,9 @@ export async function runTick(db: Db, deps: { ai: Ai; sender: Sender }, now: Dat
     const ws = nextWeekStart(now);
     const draftAt = occurrenceInWeek(ws, settings.draftAt.day, settings.draftAt.time, 'before');
     if (now < draftAt) return;
+    // First install: wait until the family has entered enough dishes to fill a week.
+    const plannedPerWeek = Object.values(settings.plannedSlots).reduce((n, d) => n + (d.lunch ? 1 : 0) + (d.dinner ? 1 : 0), 0);
+    if ((await loadCatalog(db, { forDate: ws })).length < plannedPerWeek) return;
     const [existing] = await db.select().from(weeks).where(eq(weeks.startDate, ws));
     const hasMeals = existing && (await db.select({ id: meals.id }).from(meals).where(eq(meals.weekId, existing.id)).limit(1)).length > 0;
     if (hasMeals && (await db.select().from(notificationLog).where(eq(notificationLog.key, `draft:${ws}`))).length > 0) return;

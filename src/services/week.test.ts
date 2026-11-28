@@ -13,6 +13,7 @@ import {
   autoLock,
   clearBusyEvening,
   getPendingDecisions,
+  regenerateWeek,
   setBusyEvening,
   createDraft,
   dismissAlternative,
@@ -304,5 +305,24 @@ describe('review fixes: week lifecycle', () => {
     await createDraft(db, ai, WEEK, NOW);
     const pending = await getPendingDecisions(db, NOW);
     expect(pending.map((p) => p.mealId)).toEqual([m.id]);
+  });
+});
+
+describe('regenerateWeek', () => {
+  it('re-plans a week that is not locked, dropping its reactions', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    await vote(db, m.id, fam.kid1.id, 'down');
+    await regenerateWeek(db, ai, week.id, NOW);
+    const ms = await mealsOf(week.id);
+    expect(ms).toHaveLength(10);
+    expect(ms.every((x) => x.dishId)).toBe(true);
+    expect(ms.some((x) => x.id === m.id)).toBe(false);
+  });
+
+  it('refuses to re-plan a locked week', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    await lockWeek(db, week.id, fam.mum.id);
+    await expect(regenerateWeek(db, ai, week.id, NOW)).rejects.toBeInstanceOf(WeekLockedError);
   });
 });

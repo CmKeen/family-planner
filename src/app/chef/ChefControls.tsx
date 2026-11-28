@@ -5,6 +5,7 @@ import {
   acceptAlternativeAction,
   dismissAlternativeAction,
   lockWeekAction,
+  regenerateWeekAction,
   releaseWeekAction,
   setMealDishAction,
 } from '@/actions/boss';
@@ -68,6 +69,16 @@ export function WeekButtons({ weekId, status }: { weekId: string; status: 'previ
       )}
       <button type="button" disabled={pending} className={`${primary} py-3.5 text-[16px]`} onClick={() => start(() => lockWeekAction(weekId))}>
         {pending ? '…' : '✅ Valider la semaine'}
+      </button>
+      <button
+        type="button"
+        disabled={pending}
+        className="py-2 text-[13px] font-semibold text-ink-soft underline underline-offset-4"
+        onClick={() => {
+          if (window.confirm('Refaire tout le menu ? Les avis déjà donnés seront effacés.')) start(() => regenerateWeekAction(weekId));
+        }}
+      >
+        🔄 Refaire le menu
       </button>
     </div>
   );

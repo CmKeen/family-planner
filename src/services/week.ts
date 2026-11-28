@@ -108,6 +108,15 @@ export async function createDraft(db: Db, ai: Ai, weekStart: string, now: Date):
 }
 
 /** Preview -> open. A deadline already passed moves to 24h from now so the family can react. Returns whether it changed. */
+/** "Refaire le menu": drops the meals (and their reactions) of a week not yet locked and plans it again. */
+export async function regenerateWeek(db: Db, ai: Ai, weekId: string, now: Date): Promise<Week> {
+  const [w] = await db.select().from(weeks).where(eq(weeks.id, weekId));
+  if (!w) throw new Error('Semaine introuvable');
+  if (w.status === 'locked') throw new WeekLockedError();
+  await db.delete(meals).where(eq(meals.weekId, weekId));
+  return createDraft(db, ai, w.startDate, now);
+}
+
 export async function releaseWeek(db: Db, weekId: string, now: Date = new Date()): Promise<boolean> {
   const [w] = await db.select().from(weeks).where(eq(weeks.id, weekId));
   if (!w || w.status !== 'preview') return false;
