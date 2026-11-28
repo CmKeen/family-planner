@@ -110,7 +110,11 @@ export function planWeek(input: PlanInput): PlanAssignment[] {
   const total = (dish: CatalogDish, slot: PlannedSlot, bonus = 0) =>
     scoreDish(dish, slot, settings) + bonus + (jitter.get(`${key(slot)}|${dish.id}`) ?? 0);
 
-  const best = (slot: PlannedSlot, pool: CatalogDish[], bonusFor?: (d: CatalogDish) => number) => {
+  const best = (
+    slot: PlannedSlot,
+    pool: CatalogDish[],
+    bonusFor?: (d: CatalogDish) => number,
+  ): { dish: CatalogDish; score: number } | null => {
     let winner: CatalogDish | null = null;
     let winnerScore = -Infinity;
     for (const dish of pool) {
@@ -141,11 +145,11 @@ export function planWeek(input: PlanInput): PlanAssignment[] {
   // 1. Constrained slots first, classics only (discoveries never fit them).
   let shabbatDish: CatalogDish | null = null;
   for (const slot of ordered.filter((s) => s.kind !== 'normal')) {
-    const balance =
+    const balance: ((d: CatalogDish) => number) | undefined =
       slot.kind === 'keeps_warm' && shabbatDish && shabbatDish.prepMinutes > 60
         ? (d: CatalogDish) => (d.prepMinutes <= 45 ? FRIDAY_BALANCE_BONUS : 0)
         : undefined;
-    const pick = best(slot, classics, balance)?.dish ?? null;
+    const pick: CatalogDish | null = best(slot, classics, balance)?.dish ?? null;
     if (slot.kind === 'shabbat') shabbatDish = pick;
     assign(slot, pick);
   }
