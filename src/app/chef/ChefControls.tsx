@@ -1,6 +1,6 @@
 'use client';
 
-import { useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import {
   acceptAlternativeAction,
   dismissAlternativeAction,
@@ -59,6 +59,7 @@ export function ChangeDish({
 
 export function WeekButtons({ weekId, status }: { weekId: string; status: 'preview' | 'open' | 'locked' }) {
   const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
   if (status === 'locked') return null;
   return (
     <div className="flex flex-col gap-2">
@@ -75,11 +76,16 @@ export function WeekButtons({ weekId, status }: { weekId: string; status: 'previ
         disabled={pending}
         className="py-2 text-[13px] font-semibold text-ink-soft underline underline-offset-4"
         onClick={() => {
-          if (window.confirm('Refaire tout le menu ? Les avis déjà donnés seront effacés.')) start(() => regenerateWeekAction(weekId));
+          if (!window.confirm('Refaire tout le menu ? Les avis déjà donnés seront effacés.')) return;
+          start(async () => {
+            const r = await regenerateWeekAction(weekId);
+            setError(r.ok ? null : r.error);
+          });
         }}
       >
         🔄 Refaire le menu
       </button>
+      {error && <p className="rounded-xl bg-white px-3 py-2 text-[14px] font-semibold text-terracotta shadow-sm">{error}</p>}
     </div>
   );
 }

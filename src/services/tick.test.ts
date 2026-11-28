@@ -182,3 +182,12 @@ describe('first install', () => {
     expect(await db.select().from(weeks)).toHaveLength(0);
   });
 });
+
+describe('catalogueShortfall', () => {
+  it('says how many dishes are missing to fill a week', async () => {
+    const { catalogueShortfall } = await import('./tick');
+    expect(await catalogueShortfall(db, '2026-12-07')).toBe(0);
+    await db.delete(dishes);
+    expect(await catalogueShortfall(db, '2026-12-07')).toBe(10);
+  });
+});

@@ -28,6 +28,13 @@ function minutesOf(hhmm: string): number {
   return h * 60 + m;
 }
 
+/** How many more dishes the catalogue needs before it can fill a whole week (0 = ready). */
+export async function catalogueShortfall(db: Db, weekStart: string): Promise<number> {
+  const settings = await getSettings(db);
+  const planned = Object.values(settings.plannedSlots).reduce((n, d) => n + (d.lunch ? 1 : 0) + (d.dinner ? 1 : 0), 0);
+  return Math.max(0, planned - (await loadCatalog(db, { forDate: weekStart })).length);
+}
+
 /**
  * Creates (or repairs) the draft for `weekStart` and announces it exactly once, whoever triggers it:
  * the scheduled tick or a boss tapping "Préparer le menu".
@@ -56,8 +63,7 @@ export async function runTick(db: Db, deps: { ai: Ai; sender: Sender }, now: Dat
     const draftAt = occurrenceInWeek(ws, settings.draftAt.day, settings.draftAt.time, 'before');
     if (now < draftAt) return;
     // First install: wait until the family has entered enough dishes to fill a week.
-    const plannedPerWeek = Object.values(settings.plannedSlots).reduce((n, d) => n + (d.lunch ? 1 : 0) + (d.dinner ? 1 : 0), 0);
-    if ((await loadCatalog(db, { forDate: ws })).length < plannedPerWeek) return;
+    if ((await catalogueShortfall(db, ws)) > 0) return;
     const [existing] = await db.select().from(weeks).where(eq(weeks.startDate, ws));
     const hasMeals = existing && (await db.select({ id: meals.id }).from(meals).where(eq(meals.weekId, existing.id)).limit(1)).length > 0;
     if (hasMeals && (await db.select().from(notificationLog).where(eq(notificationLog.key, `draft:${ws}`))).length > 0) return;
