@@ -20,11 +20,7 @@
 
 ## 2. Le réveil automatique (toutes les 15 minutes)
 
-Le plan gratuit de Vercel ne lance une tâche planifiée qu'une fois par jour (déjà configurée dans `vercel.json`, en secours). Pour le brouillon du vendredi, les rappels et « Ce soir », il faut un appel toutes les 15 minutes :
-
-1. Créer un compte gratuit sur **cron-job.org**.
-2. Nouveau job : URL `https://<site>/api/cron/tick`, toutes les 15 minutes.
-3. *Advanced → Headers* : `Authorization` = `Bearer <CRON_SECRET>`.
+Rien à faire : `vercel.json` déclare une tâche planifiée Vercel (« schedule » `tick`) qui appelle `/api/cron/tick` toutes les 15 minutes (avec jusqu'à 15 min de décalage sur le plan gratuit). Vercel envoie automatiquement `CRON_SECRET`. Suivi : projet Vercel → **Schedules** (historique, bouton *Run Schedule*).
 
 ## 3. Les liens de la famille
 
