@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { createTestDb } from '@/db/test-db';
+import type { Db } from '@/db/client';
+import { dishes, meals, weeks } from '@/db/schema';
+import type { Ai, DishEnrichment } from '@/ai';
+import { createMember } from './identity';
+import {
+  addAiDiscoveries,
+  addDishesByName,
+  KosherError,
+  loadCatalog,
+  marmitonSearchUrl,
+  setOpinion,
+  updateDish,
+} from './catalogue';
+
+let db: Db;
+let memberId: string;
+beforeEach(async () => {
+  db = await createTestDb();
+  memberId = (await createMember(db, { name: 'Maman', role: 'boss', color: '#000' })).member.id;
+});
+
+const enrichment = (name: string, over: Partial<DishEnrichment> = {}): DishEnrichment => ({
+  name,
+  description: `Délicieux ${name}`,
+  ingredients: ['légumes'],
+  kosherCategory: 'parve',
+  tags: ['quick'],
+  prepMinutes: 25,
+  adaptation: { changed: false, note: null },
+  rejected: null,
+  ...over,
+});
+
+const fakeAi = (overrides: Record<string, Partial<DishEnrichment>> = {}, discoveries: DishEnrichment[] = []): Ai => ({
+  planWeek: async () => ({ plan: [], source: 'fallback' }),
+  enrichDish: async (name) => enrichment(name, overrides[name]),
+  suggestAlternative: async () => ({ dishId: null, reason: '', source: 'fallback' }),
+  suggestDiscoveries: async () => discoveries,
+});
+const photo = async (q: string) => `https://img/${encodeURIComponent(q)}`;
+
+describe('catalogue', () => {
+  it('adds enriched classics with photo', async () => {
+    const r = await addDishesByName(db, fakeAi(), ['Tacos', 'Soupe'], { status: 'classic', createdBy: memberId }, photo);
+    expect(r.added.map((d) => d.name)).toEqual(['Tacos', 'Soupe']);
+    const [tacos] = await db.select().from(dishes).where(eq(dishes.name, 'Tacos'));
+    expect(tacos).toMatchObject({ status: 'classic', source: 'manual', prepMinutes: 25, photoUrl: 'https://img/Tacos' });
+    expect(tacos.recipeUrl).toBeNull();
+  });
+
+  it('skips duplicates case-insensitively', async () => {
+    await addDishesByName(db, fakeAi(), ['Tacos'], { status: 'classic', createdBy: memberId }, photo);
+    const r = await addDishesByName(db, fakeAi(), ['tacos', 'Soupe', 'soupe'], { status: 'classic', createdBy: memberId }, photo);
+    expect(r.duplicates).toEqual(['tacos', 'soupe']);
+    expect(r.added.map((d) => d.name)).toEqual(['Soupe']);
+  });
+
+  it('rejected enrichment is reported, not stored', async () => {
+    const ai = fakeAi({ 'Paella aux fruits de mer': { rejected: { reason: 'Fruits de mer' } } });
+    const r = await addDishesByName(db, ai, ['Paella aux fruits de mer'], { status: 'discovery', createdBy: memberId }, photo);
+    expect(r.rejected).toEqual([{ name: 'Paella aux fruits de mer', reason: 'Fruits de mer' }]);
+    expect(await db.select().from(dishes)).toHaveLength(0);
+  });
+
+  it('adapted dish stores adaptation_note', async () => {
+    const ai = fakeAi({
+      Carbonara: { name: 'Carbonara à la dinde fumée', adaptation: { changed: true, note: 'Dinde fumée au lieu du lard' } },
+    });
+    const r = await addDishesByName(db, ai, ['Carbonara'], { status: 'discovery', createdBy: memberId }, photo);
+    expect(r.added[0]).toMatchObject({ name: 'Carbonara à la dinde fumée', adaptationNote: 'Dinde fumée au lieu du lard' });
+    expect(r.added[0].recipeUrl).toBe(marmitonSearchUrl('Carbonara à la dinde fumée'));
+  });
+
+  it('ai discoveries get marmiton search url', async () => {
+    const ai = fakeAi({}, [enrichment('Bibimbap'), enrichment('Crevettes sautées', { rejected: { reason: 'x' } })]);
+    const added = await addAiDiscoveries(db, ai, 2, photo);
+    expect(added).toHaveLength(1);
+    expect(added[0]).toMatchObject({ name: 'Bibimbap', status: 'discovery', source: 'ai' });
+    expect(added[0].recipeUrl).toBe('https://www.marmiton.org/recettes/recherche.aspx?aqt=Bibimbap');
+  });
+
+  it('loadCatalog computes lastEatenOn from locked weeks only', async () => {
+    const { added } = await addDishesByName(db, fakeAi(), ['Tacos', 'Soupe'], { status: 'classic', createdBy: memberId }, photo);
+    const [tacos, soupe] = added;
+    const deadlineAt = new Date('2026-11-29T17:00:00Z');
+    const [locked] = await db.insert(weeks).values({ startDate: '2026-11-30', status: 'locked', deadlineAt }).returning();
+    const [open] = await db.insert(weeks).values({ startDate: '2026-12-07', status: 'open', deadlineAt }).returning();
+    await db.insert(meals).values([
+      { weekId: locked.id, date: '2026-12-02', slot: 'dinner', kind: 'normal', dishId: tacos.id },
+      { weekId: open.id, date: '2026-12-08', slot: 'dinner', kind: 'normal', dishId: soupe.id },
+    ]);
+    await setOpinion(db, memberId, tacos.id, 'love');
+    const cat = await loadCatalog(db, { forDate: '2026-12-07' });
+    expect(cat.find((c) => c.id === tacos.id)).toMatchObject({ lastEatenOn: '2026-12-02', opinions: { [memberId]: 'love' } });
+    expect(cat.find((c) => c.id === soupe.id)?.lastEatenOn).toBeNull();
+  });
+
+  it('loadCatalog excludes archived dishes and setOpinion null clears', async () => {
+    const { added } = await addDishesByName(db, fakeAi(), ['Tacos', 'Soupe'], { status: 'classic', createdBy: memberId }, photo);
+    await db.update(dishes).set({ status: 'archived' }).where(eq(dishes.id, added[1].id));
+    await setOpinion(db, memberId, added[0].id, 'dislike');
+    await setOpinion(db, memberId, added[0].id, null);
+    const cat = await loadCatalog(db, { forDate: '2026-12-07' });
+    expect(cat.map((c) => c.name)).toEqual(['Tacos']);
+    expect(cat[0].opinions).toEqual({});
+  });
+
+  it('updateDish refuses a non-kosher edit', async () => {
+    const { added } = await addDishesByName(db, fakeAi(), ['Tacos'], { status: 'classic', createdBy: memberId }, photo);
+    await expect(
+      updateDish(db, added[0].id, { kosherCategory: 'meat', ingredients: ['boeuf', 'cheddar'] }),
+    ).rejects.toBeInstanceOf(KosherError);
+    const ok = await updateDish(db, added[0].id, { kosherCategory: 'meat', ingredients: ['boeuf'], tags: ['festive'] });
+    expect(ok.tags).toEqual(['festive']);
+  });
+});
