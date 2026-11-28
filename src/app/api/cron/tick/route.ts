@@ -4,7 +4,6 @@ import { appAi } from '@/services/app';
 import { webPushSender } from '@/services/push';
 import { runTick } from '@/services/tick';
 
-export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 function authorized(request: Request): boolean {

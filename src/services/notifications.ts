@@ -1,28 +1,10 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '@/db/client';
 import { members, weeks } from '@/db/schema';
-import { brusselsTime, utcToBrusselsDate, weekdayOf } from '@/domain/time';
-import type { Weekday } from '@/domain/types';
+import { formatDeadline } from '@/domain/format';
 import { notify, webPushSender, type Sender } from './push';
 
-const DAY_FR: Record<Weekday, string> = {
-  mon: 'lundi',
-  tue: 'mardi',
-  wed: 'mercredi',
-  thu: 'jeudi',
-  fri: 'vendredi',
-  sat: 'samedi',
-  sun: 'dimanche',
-};
-
-export function dayNameFr(date: string): string {
-  return DAY_FR[weekdayOf(date)];
-}
-
-/** "dimanche 18:00", in Brussels time. */
-export function formatDeadline(d: Date): string {
-  return `${dayNameFr(utcToBrusselsDate(d))} ${brusselsTime(d)}`;
-}
+export { formatDeadline } from '@/domain/format';
 
 async function memberIds(db: Db, role?: 'boss'): Promise<string[]> {
   const rows = role ? await db.select().from(members).where(eq(members.role, role)) : await db.select().from(members);

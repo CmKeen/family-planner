@@ -1,5 +1,5 @@
 import { eq, inArray } from 'drizzle-orm';
-import webpush from 'web-push';
+import { sendNotification, setVapidDetails } from 'web-push';
 import type { Db } from '@/db/client';
 import { DEFAULT_NOTIFY_PREFS, members, pushSubscriptions, type NotifyPrefs } from '@/db/schema';
 import { log } from '@/lib/log';
@@ -16,10 +16,10 @@ export const webPushSender: Sender = async (sub, payload) => {
   if (!vapidReady) {
     const { VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT } = process.env;
     if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) throw Object.assign(new Error('VAPID keys missing'), { statusCode: 0 });
-    webpush.setVapidDetails(VAPID_SUBJECT || 'mailto:menu@example.com', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
+    setVapidDetails(VAPID_SUBJECT || 'mailto:menu@example.com', VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY);
     vapidReady = true;
   }
-  await webpush.sendNotification(sub, payload, { TTL: 12 * 3600 });
+  await sendNotification(sub, payload, { TTL: 12 * 3600 });
 };
 
 export async function saveSubscription(db: Db, memberId: string, sub: PushSub): Promise<void> {
