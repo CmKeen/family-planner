@@ -98,15 +98,18 @@ async function Week() {
               {showDay && <h2 className="mb-2 mt-1 px-1 text-[13px] font-bold uppercase tracking-[.12em] text-ink-soft">{formatShortDate(meal.date)}</h2>}
               <article data-meal className="overflow-hidden rounded-[26px] bg-ink text-white shadow-[0_8px_30px_rgba(43,33,26,.18)]">
                 <div className="relative h-44">
+                  {dish ? (
+                    <Link href={`/semaine/repas/${meal.id}`} aria-label={`Voir ${dish.name}`} className="absolute inset-0 z-[1]" />
+                  ) : null}
                   {dish ? <DishPhoto url={dish.photoUrl} name={dish.name} /> : <div className="h-full bg-gradient-to-br from-[#4a3a2f] to-[#2B211A]" />}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/30" />
-                  <div className="absolute left-3 top-3 flex gap-1.5">
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-black/30" />
+                  <div className="pointer-events-none absolute left-3 top-3 flex gap-1.5">
                     <Badge kind="temps">{SLOT_FR[meal.slot]}</Badge>
                     {badge && <Badge kind={badge} />}
                     {dish?.status === 'discovery' && <Badge kind="decouverte" />}
                     {changedSinceViewerVoted && <Badge kind="modifie" />}
                   </div>
-                  <div className="absolute inset-x-0 bottom-0 p-3.5">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3.5">
                     <h3 data-dish-name className="font-display text-[23px] font-bold leading-tight">
                       {dish?.name ?? meal.emptyReason ?? 'Pas de repas'}
                     </h3>
