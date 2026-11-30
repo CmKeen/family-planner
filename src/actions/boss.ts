@@ -89,12 +89,12 @@ export async function regenerateLinkAction(memberId: string): Promise<string> {
 }
 
 /** "Refaire le menu" for a week not yet locked (e.g. after filling the catalogue). */
-export async function regenerateWeekAction(weekId: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  await requireBoss();
+export async function regenerateWeekAction(weekId: string, extraText?: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const me = await requireBoss();
   const db = getDb();
   try {
     await assertCatalogueReady(db);
-    await regenerateWeek(db, await appAi(db), weekId, new Date());
+    await regenerateWeek(db, await appAi(db), weekId, new Date(), { text: String(extraText ?? ''), authorId: me.id });
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Erreur' };
   }

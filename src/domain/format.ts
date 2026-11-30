@@ -1,7 +1,7 @@
 import { brusselsTime, utcToBrusselsDate, weekdayOf } from './time';
 import type { Slot, Weekday } from './types';
 
-const DAY_FR: Record<Weekday, string> = {
+export const DAY_FR: Record<Weekday, string> = {
   mon: 'lundi',
   tue: 'mardi',
   wed: 'mercredi',

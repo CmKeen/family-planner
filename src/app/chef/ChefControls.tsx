@@ -58,7 +58,19 @@ export function ChangeDish({
   );
 }
 
-export function WeekButtons({ weekId, status, pendingCount }: { weekId: string; status: 'preview' | 'open' | 'locked'; pendingCount: number }) {
+export function WeekButtons({
+  weekId,
+  status,
+  pendingCount,
+  notes,
+}: {
+  weekId: string;
+  status: 'preview' | 'open' | 'locked';
+  pendingCount: number;
+  notes: { id: string; authorName: string; text: string }[];
+}) {
+  const [redoOpen, setRedoOpen] = useState(false);
+  const [extra, setExtra] = useState('');
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmLock, setConfirmLock] = useState(false);
@@ -114,16 +126,54 @@ export function WeekButtons({ weekId, status, pendingCount }: { weekId: string; 
         type="button"
         disabled={pending}
         className="py-2 text-[13px] font-semibold text-ink-soft underline underline-offset-4"
-        onClick={() => {
-          if (!window.confirm('Refaire tout le menu ? Les avis déjà donnés seront effacés.')) return;
-          start(async () => {
-            const r = await regenerateWeekAction(weekId);
-            setError(r.ok ? null : r.error);
-          });
-        }}
+        onClick={() => setRedoOpen(true)}
       >
         🔄 Refaire le menu
       </button>
+      <BottomSheet open={redoOpen} onClose={() => setRedoOpen(false)} title="Refaire le menu">
+        {notes.length > 0 && (
+          <>
+            <p className="mb-1 text-[13px] font-bold uppercase tracking-[.08em] text-ink-soft">Déjà pris en compte</p>
+            <ul className="mb-3 space-y-1 text-[14px]">
+              {notes.map((n) => (
+                <li key={n.id}>
+                  <b>{n.authorName}</b> : {n.text}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <label className="block text-[13px] font-semibold text-ink-soft">
+          Une consigne en plus ?
+          <textarea
+            value={extra}
+            onChange={(e) => setExtra(e.target.value)}
+            maxLength={300}
+            rows={2}
+            placeholder="Ex. plus de poisson cette semaine"
+            className="mt-1 w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-[15px] text-ink outline-none focus:border-terracotta"
+          />
+        </label>
+        <p className="my-3 text-[13px] font-semibold text-terracotta-dark">Les avis déjà donnés seront effacés</p>
+        <button
+          type="button"
+          disabled={pending}
+          className={`${primary} w-full py-3`}
+          onClick={() =>
+            start(async () => {
+              const r = await regenerateWeekAction(weekId, extra);
+              setError(r.ok ? null : r.error);
+              if (r.ok) {
+                setExtra('');
+                setRedoOpen(false);
+              }
+            })
+          }
+        >
+          {pending ? 'Le chef réfléchit… ✨' : 'Refaire le menu'}
+        </button>
+        {error && <p className="mt-2 text-[14px] font-semibold text-terracotta">{error}</p>}
+      </BottomSheet>
       {error && <p className="rounded-xl bg-white px-3 py-2 text-[14px] font-semibold text-terracotta shadow-sm">{error}</p>}
     </div>
   );

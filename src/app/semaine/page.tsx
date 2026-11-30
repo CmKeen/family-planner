@@ -9,7 +9,9 @@ import { remainingToReview } from '@/domain/progress';
 import { formatCountdown, formatDeadline, formatShortDate, SLOT_FR } from '@/domain/format';
 import { getCurrentMember } from '@/services/identity';
 import { getActiveWeekId, getWeekView, type WeekView } from '@/services/week';
+import { listPendingNotes } from '@/services/guidance';
 import { GenerateDraftButton } from '../chef/GenerateDraftButton';
+import { NotesCard } from './NotesCard';
 
 export default function WeekPage() {
   return (
@@ -68,12 +70,20 @@ async function Week() {
   const now = new Date();
   const weekId = await getActiveWeekId(db, now, me);
   const isBoss = me.role === 'boss';
+  const notesCard = (
+    <NotesCard
+      notes={(await listPendingNotes(db)).map((n) => ({ id: n.id, authorId: n.authorId, authorName: n.authorName, text: n.text }))}
+      meId={me.id}
+      isBoss={isBoss}
+    />
+  );
 
   if (!weekId) {
     return (
       <Screen title="La semaine" isBoss={isBoss}>
         <p className="mb-4 text-ink-soft">Pas encore de menu. Il arrive automatiquement avant le week-end.</p>
         {isBoss && <GenerateDraftButton />}
+        {notesCard}
       </Screen>
     );
   }
@@ -143,6 +153,7 @@ async function Week() {
           );
         })}
       </div>
+      {notesCard}
     </Screen>
   );
 }

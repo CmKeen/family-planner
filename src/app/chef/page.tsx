@@ -7,6 +7,7 @@ import { DishPhoto } from '@/components/ui/DishPhoto';
 import { formatDeadline, formatShortDate, SLOT_FR } from '@/domain/format';
 import { fitsSlot } from '@/domain/planner';
 import { loadCatalog } from '@/services/catalogue';
+import { listPendingNotes, listWeekNotes } from '@/services/guidance';
 import { getCurrentMember } from '@/services/identity';
 import { getActiveWeekId, getPendingDecisions, getWeekView, NOBODY_HOME, type WeekMealView } from '@/services/week';
 import { ChangeDish, DecisionButtons, WeekButtons } from './ChefControls';
@@ -30,6 +31,11 @@ async function Chef() {
   const settingsLink = (
     <Link href="/chef/reglages" className="rounded-full bg-white px-3 py-2 text-[13px] font-bold shadow-sm">
       ⚙️ Réglages
+    </Link>
+  );
+  const habitsLink = (
+    <Link href="/chef/reglages#habitudes" className="mb-4 flex items-center justify-between rounded-[22px] bg-white p-4 font-semibold shadow-[0_2px_12px_rgba(43,33,26,.06)]">
+      📌 Nos habitudes <span>→</span>
     </Link>
   );
 
@@ -150,10 +156,21 @@ async function Chef() {
         </Card>
       </section>
 
+      {habitsLink}
+
       {week.status === 'locked' ? (
         <p className="mb-4 rounded-[20px] bg-[#3E6B48] px-4 py-3 font-bold text-white">Menu validé ✅</p>
       ) : (
-        <WeekButtons weekId={week.id} status={week.status} pendingCount={view.meals.filter(isDecision).length} />
+        <WeekButtons
+          weekId={week.id}
+          status={week.status}
+          pendingCount={view.meals.filter(isDecision).length}
+          notes={[...(await listWeekNotes(db, week.id)), ...(await listPendingNotes(db))].map((n) => ({
+            id: n.id,
+            authorName: n.authorName,
+            text: n.text,
+          }))}
+        />
       )}
     </Screen>
   );
