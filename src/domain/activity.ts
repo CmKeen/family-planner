@@ -5,7 +5,7 @@ import type { Slot } from './types';
 export type ActivityItem =
   | { kind: 'vote'; mealId: string; dishName: string; value: 'up' | 'down' | null; at: Date }
   | { kind: 'comment' | 'suggestion'; mealId: string; dishName: string; text: string; at: Date }
-  | { kind: 'absence'; date: string; slot: Slot | null; at: Date }
+  | { kind: 'absence'; date: string; slot: Slot | null; absent: boolean; at: Date }
   | { kind: 'dish_changed'; mealId: string; date: string; slot: Slot; from: string | null; to: string | null; at: Date }
   | { kind: 'menu_redone'; at: Date };
 
@@ -25,7 +25,10 @@ function reactionsMessage(actorName: string, items: ActivityItem[]): SummaryMess
   const down = [...lastVote.values()].filter((v) => v === 'down').length;
   const comments = items.filter((i) => i.kind === 'comment');
   const suggestions = items.filter((i) => i.kind === 'suggestion');
-  const absences = items.filter((i) => i.kind === 'absence').length;
+  // Absences in their final state: declared then cancelled in the same burst is not reported.
+  const lastAbsence = new Map<string, boolean>();
+  for (const i of items) if (i.kind === 'absence') lastAbsence.set(`${i.date}|${i.slot}`, i.absent);
+  const absences = [...lastAbsence.values()].filter(Boolean).length;
 
   const alone = up + down + absences === 0 && comments.length + suggestions.length === 1;
   if (alone) {

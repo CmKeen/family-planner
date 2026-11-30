@@ -225,3 +225,18 @@ describe('ai.planWeek with guidance', () => {
     expect(r.plan.find((p) => p.date === '2026-12-13' && p.slot === 'dinner')?.dishId).toBe('restes');
   });
 });
+
+describe('review fixes: pins in the prompt', () => {
+  it('the prompt only names pins the code will enforce', async () => {
+    const inp = input();
+    inp.guidance = { notes: [], habits: [{ weekday: 'sun', slot: 'dinner', text: '', pinnedDishId: 'gone' }] };
+    let user = '';
+    await createAi(
+      fakeClient((_s, u) => {
+        user = u;
+        return { meals: [] };
+      }),
+    ).planWeek(inp);
+    expect(user).not.toContain('gone');
+  });
+});

@@ -34,8 +34,11 @@ test('a kid opens a meal from its photo, reviews every meal and leaves a note', 
     await like.click();
     await expect(like).toHaveAttribute('aria-pressed', 'true');
   }
-  await kid.reload();
-  await expect(kid.getByText('Tout est bon ✅')).toBeVisible();
+  // Votes are optimistic: reload until the server has recorded the last one.
+  await expect(async () => {
+    await kid.reload();
+    await expect(kid.getByText('Tout est bon ✅')).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
   await kid.goto('/');
   await expect(kid.getByText('Tout est bon ✅')).toBeVisible();
 

@@ -71,8 +71,8 @@ describe('summarize', () => {
 
   it('absences are counted', () => {
     const msgs = summarize('Léo', [
-      { kind: 'absence', date: '2026-12-08', slot: 'dinner', at: t(1) },
-      { kind: 'absence', date: '2026-12-09', slot: null, at: t(2) },
+      { kind: 'absence', date: '2026-12-08', slot: 'dinner', absent: true, at: t(1) },
+      { kind: 'absence', date: '2026-12-09', slot: null, absent: true, at: t(2) },
       vote('a', 'down', 3),
     ]);
     expect(msgs[0].body).toBe('1 👎, absent·e 2 fois');
@@ -98,5 +98,17 @@ describe('recipientsFor', () => {
 
   it('dish change on a preview week goes to bosses only', () => {
     expect(recipientsFor('changes', members[0], members, 'preview')).toEqual(['dad']);
+  });
+});
+
+describe('absences in their final state', () => {
+  const abs = (absent: boolean, min: number, date = '2026-12-08'): ActivityItem => ({ kind: 'absence', date, slot: 'dinner', absent, at: t(min) });
+
+  it('absent, present, absent again counts once', () => {
+    expect(summarize('Léo', [abs(true, 1), abs(false, 2), abs(true, 3)])[0].body).toBe('absent·e 1 fois');
+  });
+
+  it('an absence cancelled in the same burst is not reported', () => {
+    expect(summarize('Léo', [abs(true, 1), abs(false, 2)])).toEqual([]);
   });
 });

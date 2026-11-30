@@ -3,13 +3,15 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { aiIdeaAction, setMealDishAction } from '@/actions/boss';
+import { aiIdeaAction, restoreMealAction, setMealDishAction } from '@/actions/boss';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { DishPhoto } from '@/components/ui/DishPhoto';
 import { dayNameFr } from '@/domain/format';
 import { fitsSlot, type CatalogDish } from '@/domain/planner';
 import { weekdayOf } from '@/domain/time';
 import type { Slot, SlotKind } from '@/domain/types';
+
+type MealSnapshot = Awaited<ReturnType<typeof setMealDishAction>>['snapshot'];
 
 export type EditOption = CatalogDish & { photoUrl: string | null };
 export type EditMeal = { id: string; date: string; slot: Slot; kind: SlotKind; presentMemberIds: string[] };
@@ -51,7 +53,7 @@ export function EditMealSheet({ meal, currentName, options }: { meal: EditMeal; 
   const [query, setQuery] = useState('');
   const [chip, setChip] = useState<Chip>('slot');
   const [idea, setIdea] = useState<{ dishId: string; name: string; photoUrl: string | null; reason: string } | null | 'none'>(null);
-  const [toast, setToast] = useState<{ text: string; previous: string | null } | null>(null);
+  const [toast, setToast] = useState<{ text: string; snapshot: MealSnapshot } | null>(null);
   const [pending, start] = useTransition();
   const clearToast = useCallback(() => setToast(null), []);
 
@@ -75,10 +77,10 @@ export function EditMealSheet({ meal, currentName, options }: { meal: EditMeal; 
 
   const apply = (dishId: string | null, name: string) =>
     start(async () => {
-      const { previousDishId } = await setMealDishAction(meal.id, dishId);
+      const { snapshot } = await setMealDishAction(meal.id, dishId);
       setOpen(false);
       setIdea(null);
-      setToast({ text: `${capitalize(dayNameFr(meal.date))} → ${name}. La famille sera prévenue.`, previous: previousDishId });
+      setToast({ text: `${capitalize(dayNameFr(meal.date))} → ${name}. La famille sera prévenue.`, snapshot });
       router.refresh();
     });
 
@@ -170,10 +172,10 @@ export function EditMealSheet({ meal, currentName, options }: { meal: EditMeal; 
           text={toast.text}
           onDone={clearToast}
           onUndo={() => {
-            const previous = toast.previous;
+            const snapshot = toast.snapshot;
             setToast(null);
             start(async () => {
-              await setMealDishAction(meal.id, previous);
+              await restoreMealAction(meal.id, snapshot);
               router.refresh();
             });
           }}

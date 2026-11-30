@@ -7,7 +7,17 @@ import { nextWeekStart } from '@/domain/time';
 import { appAi } from '@/services/app';
 import { regenerateToken, requireBoss } from '@/services/identity';
 import { updateSettings } from '@/services/settings';
-import { acceptAlternative, dismissAlternative, lockWeek, proposeAlternative, regenerateWeek, releaseWeek, setMealDish } from '@/services/week';
+import {
+  acceptAlternative,
+  dismissAlternative,
+  lockWeek,
+  proposeAlternative,
+  regenerateWeek,
+  releaseWeek,
+  restoreMeal,
+  setMealDish,
+  type MealSnapshot,
+} from '@/services/week';
 import { dishes } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { log } from '@/lib/log';
@@ -34,7 +44,10 @@ export async function dismissAlternativeAction(mealId: string): Promise<void> {
   refreshViews();
 }
 
-export async function setMealDishAction(mealId: string, dishId: string | null): Promise<{ previousDishId: string | null }> {
+export async function setMealDishAction(
+  mealId: string,
+  dishId: string | null,
+): Promise<{ previousDishId: string | null; snapshot: MealSnapshot }> {
   const me = await requireBoss();
   const r = await setMealDish(getDb(), mealId, dishId || null, me.id);
   refreshViews();
@@ -121,4 +134,25 @@ export async function aiIdeaAction(
     log.error('aiIdeaAction failed', { mealId, error: String(error) });
     return null;
   }
+}
+
+const idOrNull = (v: unknown) => (typeof v === 'string' && v ? v : null);
+
+/** "Annuler" after a change from the edit sheet: puts the meal back exactly as it was. */
+export async function restoreMealAction(mealId: string, snapshot: MealSnapshot): Promise<void> {
+  const me = await requireBoss();
+  const changedAt = idOrNull(snapshot?.changedAt);
+  await restoreMeal(
+    getDb(),
+    mealId,
+    {
+      dishId: idOrNull(snapshot?.dishId),
+      emptyReason: idOrNull(snapshot?.emptyReason),
+      alternativeDishId: idOrNull(snapshot?.alternativeDishId),
+      alternativeReason: idOrNull(snapshot?.alternativeReason),
+      changedAt: changedAt && !Number.isNaN(Date.parse(changedAt)) ? changedAt : null,
+    },
+    me.id,
+  );
+  refreshViews();
 }

@@ -1,6 +1,6 @@
 import { asc, inArray, isNull } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { activityEvents, dishes, meals, members, weeks, type ActivityEvent } from '@/db/schema';
+import { activityEvents, dishes, meals, members, type ActivityEvent } from '@/db/schema';
 import { recipientsFor, summarize, type ActivityItem } from '@/domain/activity';
 import type { Slot } from '@/domain/types';
 import { claim } from './notifications';
@@ -63,7 +63,13 @@ async function toItems(db: Db, rows: ActivityEvent[]): Promise<ActivityItem[]> {
         break;
       }
       case 'absence':
-        items.push({ kind: 'absence', date: str(r.payload.date) ?? '', slot: (str(r.payload.slot) as Slot | null) ?? null, at });
+        items.push({
+          kind: 'absence',
+          date: str(r.payload.date) ?? '',
+          slot: (str(r.payload.slot) as Slot | null) ?? null,
+          absent: r.payload.absent !== false,
+          at,
+        });
         break;
       case 'dish_changed':
         if (r.mealId) {
@@ -96,9 +102,6 @@ export async function sendActivitySummaries(db: Db, now: Date, sender: Sender = 
   const pending = await db.select().from(activityEvents).where(isNull(activityEvents.summarizedAt)).orderBy(asc(activityEvents.createdAt));
   if (pending.length === 0) return [];
   const family = await db.select().from(members);
-  const weekIds = [...new Set(pending.map((r) => r.weekId).filter((x): x is string => !!x))];
-  const weekRows = weekIds.length ? await db.select().from(weeks).where(inArray(weeks.id, weekIds)) : [];
-  const previewWeeks = new Set(weekRows.filter((w) => w.status === 'preview').map((w) => w.id));
 
   const actions: string[] = [];
   for (const actorId of new Set(pending.map((r) => r.actorId))) {
@@ -108,8 +111,9 @@ export async function sendActivitySummaries(db: Db, now: Date, sender: Sender = 
     if (!(await claim(db, `activity:${actorId}:${latest.id}`))) continue;
     const actor = family.find((m) => m.id === actorId);
     if (actor) {
-      // Changes to a draft still in preview only concern the parents: summarised on their own.
-      const inPreview = (r: ActivityEvent) => isChange(r) && !!r.weekId && previewWeeks.has(r.weekId);
+      // Changes made while the draft was a preview only concern the parents (recorded at the time of the change,
+      // so sending the draft afterwards doesn't tell the kids about edits to a menu they never saw).
+      const inPreview = (r: ActivityEvent) => isChange(r) && r.payload.preview === true;
       const groups: [ActivityEvent[], 'preview' | 'open'][] = [
         [rows.filter((r) => !inPreview(r)), 'open'],
         [rows.filter(inPreview), 'preview'],

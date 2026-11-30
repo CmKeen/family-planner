@@ -1,5 +1,5 @@
 import type { KosherRules } from '@/domain/kosher';
-import type { CatalogDish, PlanGuidance, PlanInput } from '@/domain/planner';
+import { pinsFor, type CatalogDish, type PlanGuidance, type PlanInput } from '@/domain/planner';
 import { DISH_TAGS } from '@/domain/types';
 
 const KOSHER_RULES = (rules: KosherRules) => `RÈGLES CASHER (absolues, jamais d'exception) :
@@ -39,17 +39,21 @@ const GUIDANCE_RULES = `CONSIGNES, ENVIES ET HABITUDES :
 - "platsImposes" : ces repas sont déjà fixés, mets exactement ce "dishId".
 - Les règles casher et Shabbat passent toujours avant une consigne.`;
 
-function guidanceJson(g: PlanGuidance | undefined) {
+function guidanceJson(input: PlanInput) {
+  const g: PlanGuidance | undefined = input.guidance;
   if (!g) return {};
+  // Only the pins the code will enforce: a dropped pin (archived dish…) must not reach the AI.
+  const pins = pinsFor(input.slots, g.habits, input.catalog);
   return {
     consignes: [
       ...g.notes.filter((n) => n.role === 'boss').map((n) => ({ de: n.author, texte: n.text })),
       ...g.habits.filter((h) => h.text).map((h) => ({ habitude: `${DAY_FR[h.weekday]} ${SLOT_WORD[h.slot]}`, texte: h.text })),
     ],
     envies: g.notes.filter((n) => n.role === 'member').map((n) => ({ de: n.author, texte: n.text })),
-    platsImposes: g.habits
-      .filter((h) => h.pinnedDishId)
-      .map((h) => ({ jour: DAY_FR[h.weekday], slot: h.slot, dishId: h.pinnedDishId })),
+    platsImposes: [...pins].map(([key, dishId]) => {
+      const [date, slot] = key.split('|');
+      return { date, slot, dishId };
+    }),
   };
 }
 
@@ -80,7 +84,7 @@ Réponds UNIQUEMENT en JSON : {"meals":[{"date":"YYYY-MM-DD","slot":"lunch"|"din
       presents: s.presentMemberIds.map((m) => memberNames[m] ?? m),
     })),
     catalogue: compactCatalog(input.catalog, memberNames),
-    ...guidanceJson(input.guidance),
+    ...guidanceJson(input),
   });
   return { system, user };
 }

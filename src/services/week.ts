@@ -131,7 +131,9 @@ export async function regenerateWeek(
   }
   await db.delete(meals).where(eq(meals.weekId, weekId));
   const week = await createDraft(db, ai, w.startDate, now);
-  if (extra?.authorId) await recordActivity(db, { actorId: extra.authorId, kind: 'menu_redone', weekId });
+  if (extra?.authorId) {
+    await recordActivity(db, { actorId: extra.authorId, kind: 'menu_redone', weekId, payload: { preview: w.status === 'preview' } });
+  }
   return week;
 }
 
@@ -210,14 +212,15 @@ export async function declareAbsence(
     .insert(absences)
     .values({ memberId, date, slot, note: note?.trim() || null })
     .onConflictDoUpdate({ target: [absences.memberId, absences.date, absences.slot], set: { note: note?.trim() || null } });
-  await recordActivity(db, { actorId: memberId, kind: 'absence', payload: { date, slot } });
+  await recordActivity(db, { actorId: memberId, kind: 'absence', payload: { date, slot, absent: true } });
   return affectedMealIds(db, date, slot);
 }
 
 export async function removeAbsence(db: Db, memberId: string, date: string, slot: Slot | null): Promise<string[]> {
   const cond = slot === null ? and(eq(absences.memberId, memberId), eq(absences.date, date))
     : and(eq(absences.memberId, memberId), eq(absences.date, date), eq(absences.slot, slot));
-  await db.delete(absences).where(cond);
+  const removed = await db.delete(absences).where(cond).returning();
+  if (removed.length > 0) await recordActivity(db, { actorId: memberId, kind: 'absence', payload: { date, slot, absent: false } });
   return affectedMealIds(db, date, slot);
 }
 
@@ -408,7 +411,13 @@ export async function acceptAlternative(db: Db, mealId: string, actorId?: string
       kind: 'dish_changed',
       weekId: week.id,
       mealId,
-      payload: { date: meal.date, slot: meal.slot, fromDishId: meal.dishId, toDishId: meal.alternativeDishId },
+      payload: {
+        date: meal.date,
+        slot: meal.slot,
+        fromDishId: meal.dishId,
+        toDishId: meal.alternativeDishId,
+        preview: week.status === 'preview',
+      },
     });
   }
   await db
@@ -427,13 +436,41 @@ export async function dismissAlternative(db: Db, mealId: string): Promise<void> 
   await db.update(meals).set({ alternativeDishId: null, alternativeReason: null }).where(eq(meals.id, mealId));
 }
 
-/** A parent puts a dish (or no meal) on a meal by hand. Returns the dish it replaced, for "Annuler". */
+/** What "Annuler" needs to put a meal back exactly as it was. */
+export interface MealSnapshot {
+  dishId: string | null;
+  emptyReason: string | null;
+  alternativeDishId: string | null;
+  alternativeReason: string | null;
+  changedAt: string | null;
+}
+
+const snapshotOf = (m: Meal): MealSnapshot => ({
+  dishId: m.dishId,
+  emptyReason: m.emptyReason,
+  alternativeDishId: m.alternativeDishId,
+  alternativeReason: m.alternativeReason,
+  changedAt: m.changedAt ? m.changedAt.toISOString() : null,
+});
+
+async function recordDishChange(db: Db, actorId: string, meal: Meal, week: Week, toDishId: string | null) {
+  if (meal.dishId === toDishId) return;
+  await recordActivity(db, {
+    actorId,
+    kind: 'dish_changed',
+    weekId: week.id,
+    mealId: meal.id,
+    payload: { date: meal.date, slot: meal.slot, fromDishId: meal.dishId, toDishId, preview: week.status === 'preview' },
+  });
+}
+
+/** A parent puts a dish (or no meal) on a meal by hand. Returns what it replaced, for "Annuler". */
 export async function setMealDish(
   db: Db,
   mealId: string,
   dishId: string | null,
   actorId?: string,
-): Promise<{ previousDishId: string | null }> {
+): Promise<{ previousDishId: string | null; snapshot: MealSnapshot }> {
   const { meal, week } = await weekOfMeal(db, mealId);
   await db
     .update(meals)
@@ -445,16 +482,24 @@ export async function setMealDish(
       changedAt: new Date(),
     })
     .where(eq(meals.id, mealId));
-  if (actorId && meal.dishId !== dishId) {
-    await recordActivity(db, {
-      actorId,
-      kind: 'dish_changed',
-      weekId: week.id,
-      mealId,
-      payload: { date: meal.date, slot: meal.slot, fromDishId: meal.dishId, toDishId: dishId },
-    });
-  }
-  return { previousDishId: meal.dishId };
+  if (actorId) await recordDishChange(db, actorId, meal, week, dishId);
+  return { previousDishId: meal.dishId, snapshot: snapshotOf(meal) };
+}
+
+/** "Annuler": puts a meal back exactly as it was before a parent's change (no "Modifié" badge, proposal kept). */
+export async function restoreMeal(db: Db, mealId: string, snapshot: MealSnapshot, actorId?: string): Promise<void> {
+  const { meal, week } = await weekOfMeal(db, mealId);
+  await db
+    .update(meals)
+    .set({
+      dishId: snapshot.dishId,
+      emptyReason: snapshot.emptyReason,
+      alternativeDishId: snapshot.alternativeDishId,
+      alternativeReason: snapshot.alternativeReason,
+      changedAt: snapshot.changedAt ? new Date(snapshot.changedAt) : null,
+    })
+    .where(eq(meals.id, mealId));
+  if (actorId) await recordDishChange(db, actorId, meal, week, snapshot.dishId);
 }
 
 export async function lockWeek(db: Db, weekId: string, bossId: string | null): Promise<boolean> {

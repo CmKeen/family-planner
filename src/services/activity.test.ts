@@ -7,7 +7,7 @@ import { createAi } from '@/ai';
 import { seedCatalog, seedFamily, type Family } from './fixtures';
 import { saveSubscription, setNotifyPrefs, type Sender } from './push';
 import { updateSettings } from './settings';
-import { addComment, createDraft, lockWeek, setMealDish, vote } from './week';
+import { addComment, createDraft, lockWeek, refreshAlternative, releaseWeek, restoreMeal, setMealDish, vote } from './week';
 import { sendActivitySummaries } from './activity';
 
 const WEEK = '2026-12-07';
@@ -109,5 +109,31 @@ describe('sendActivitySummaries', () => {
     await setMealDish(db, m.id, previousDishId, fam.dad.id);
     await sendActivitySummaries(db, later(16), sender);
     expect(sent).toEqual([]);
+  });
+});
+
+describe('review fixes', () => {
+  it('a change made on a preview week stays parents-only after the draft is sent', async () => {
+    await updateSettings(db, { bossPreview: true });
+    const week = await createDraft(db, createAi(null), WEEK, DRAFT_AT);
+    const [m] = await weekMeals(week.id);
+    await setMealDish(db, m.id, (await freeDish(week.id)).id, fam.mum.id);
+    await releaseWeek(db, week.id, DRAFT_AT);
+    await sendActivitySummaries(db, later(16), sender);
+    expect(sent.map((s) => s.endpoint)).toEqual(['https://push/dad']);
+  });
+
+  it('restoreMeal puts the meal back exactly and the summary cancels out', async () => {
+    const week = await createDraft(db, createAi(null), WEEK, DRAFT_AT);
+    const m = (await weekMeals(week.id)).find((x) => x.date === '2026-12-08' && x.slot === 'dinner')!;
+    await vote(db, m.id, fam.kid1.id, 'down');
+    await refreshAlternative(db, createAi(null), m.id);
+    const original = (await weekMeals(week.id)).find((x) => x.id === m.id)!;
+    expect(original.alternativeDishId).toBeTruthy();
+    const { snapshot } = await setMealDish(db, m.id, (await freeDish(week.id)).id, fam.mum.id);
+    await restoreMeal(db, m.id, snapshot, fam.mum.id);
+    expect((await weekMeals(week.id)).find((x) => x.id === m.id)).toEqual(original);
+    await sendActivitySummaries(db, later(16), sender);
+    expect(sent.filter((s) => s.title === 'Menu modifié')).toEqual([]);
   });
 });
