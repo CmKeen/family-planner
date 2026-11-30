@@ -12,6 +12,7 @@ import {
   type AddDishesResult,
 } from '@/actions/catalogue';
 import { DISH_TAGS, type KosherCategory, type Opinion } from '@/domain/types';
+import { PhotoPicker } from './PhotoPicker';
 
 export function AddDishes({ isBoss }: { isBoss: boolean }) {
   const [text, setText] = useState('');
@@ -165,6 +166,7 @@ export function BossDishTools({
           Photo (adresse d’une image)
           <input value={photoUrl} onChange={(e) => setPhotoUrl(e.target.value)} placeholder="https://…" inputMode="url" className={field} />
         </label>
+        <PhotoPicker dishId={dish.id} initialQuery={dish.name} />
         {dish.adaptationNote && <p className="text-[12px] text-ink-soft">Adapté : {dish.adaptationNote}</p>}
         <div className="flex items-center gap-2">
           <select value={category} onChange={(e) => setCategory(e.target.value as KosherCategory)} className="rounded-xl bg-cream px-2 py-1.5">

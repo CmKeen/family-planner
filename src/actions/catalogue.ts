@@ -17,6 +17,7 @@ import {
   type DishPatch,
 } from '@/services/catalogue';
 import { requireBoss, requireMember } from '@/services/identity';
+import { searchPhotos, trackPhotoDownload, type PhotoResult } from '@/services/photos';
 
 export type AddDishesResult = { added: string[]; rejected: { name: string; reason: string }[]; duplicates: string[] };
 
@@ -79,4 +80,36 @@ export async function reenrichDishAction(dishId: string): Promise<{ ok: true } |
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Erreur' };
   }
+}
+
+export async function searchPhotosAction(query: string, page: number): Promise<PhotoResult[]> {
+  await requireBoss();
+  const q = query.trim().slice(0, 80);
+  if (!q) return [];
+  return searchPhotos(q, Math.max(1, Math.min(20, Math.floor(page) || 1)));
+}
+
+/** Only Unsplash addresses are accepted: the photo comes from the browser, and the download ping carries our key. */
+function isUnsplash(url: string, host: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && u.hostname === host;
+  } catch {
+    return false;
+  }
+}
+
+export async function choosePhotoAction(dishId: string, photo: PhotoResult): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireBoss();
+  if (!isUnsplash(photo.url, 'images.unsplash.com')) return { ok: false, error: 'Photo invalide' };
+  try {
+    await updateDish(getDb(), dishId, { photoUrl: photo.url });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'Erreur' };
+  }
+  if (isUnsplash(photo.downloadLocation, 'api.unsplash.com')) await trackPhotoDownload(photo.downloadLocation);
+  revalidatePath('/catalogue');
+  revalidatePath('/semaine');
+  revalidatePath('/');
+  return { ok: true };
 }
