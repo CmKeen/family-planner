@@ -49,3 +49,15 @@ export function formatCountdown(deadline: Date, now: Date): string {
   const days = Math.floor(hours / 24);
   return days > 0 ? `${days} j ${hours % 24} h` : `${hours} h`;
 }
+
+/** "Déjà prévu lundi soir, jeudi midi": where else this week a dish is planned (null if nowhere else). */
+export function alreadyPlannedLabel(
+  meals: { id: string; date: string; slot: Slot; dishId: string | null }[],
+  dishId: string,
+  exceptMealId: string,
+): string | null {
+  const where = meals
+    .filter((m) => m.dishId === dishId && m.id !== exceptMealId)
+    .map((m) => `${dayNameFr(m.date)} ${m.slot === 'lunch' ? 'midi' : 'soir'}`);
+  return where.length ? `Déjà prévu ${where.join(', ')}` : null;
+}

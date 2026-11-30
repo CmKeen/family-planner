@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { aiIdeaAction, restoreMealAction, setMealDishAction } from '@/actions/boss';
 import { BottomSheet } from '@/components/ui/BottomSheet';
 import { DishPhoto } from '@/components/ui/DishPhoto';
-import { dayNameFr } from '@/domain/format';
+import { alreadyPlannedLabel, dayNameFr } from '@/domain/format';
 import { fitsSlot, type CatalogDish } from '@/domain/planner';
 import { weekdayOf } from '@/domain/time';
 import type { Slot, SlotKind } from '@/domain/types';
@@ -15,6 +15,7 @@ type MealSnapshot = Awaited<ReturnType<typeof setMealDishAction>>['snapshot'];
 
 export type EditOption = CatalogDish & { photoUrl: string | null };
 export type EditMeal = { id: string; date: string; slot: Slot; kind: SlotKind; presentMemberIds: string[] };
+export type WeekMeal = { id: string; date: string; slot: Slot; dishId: string | null };
 
 type Chip = 'slot' | 'quick' | 'light' | 'discovery';
 const CHIPS: { key: Chip; label: string }[] = [
@@ -47,7 +48,17 @@ function UndoToast({ text, onUndo, onDone }: { text: string; onUndo: () => void;
 }
 
 /** "✏️ Changer" on a meal card (parents only): pick another dish, ask the AI, or no meal. */
-export function EditMealSheet({ meal, currentName, options }: { meal: EditMeal; currentName: string | null; options: EditOption[] }) {
+export function EditMealSheet({
+  meal,
+  currentName,
+  options,
+  weekMeals,
+}: {
+  meal: EditMeal;
+  currentName: string | null;
+  options: EditOption[];
+  weekMeals: WeekMeal[];
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -63,17 +74,20 @@ export function EditMealSheet({ meal, currentName, options }: { meal: EditMeal; 
   );
   const day = `${capitalize(dayNameFr(meal.date))} ${meal.slot === 'lunch' ? 'midi' : 'soir'}`;
 
+  // The dish already on this meal is not a choice; dishes planned on another day stay choosable, with a hint.
+  const currentDishId = weekMeals.find((m) => m.id === meal.id)?.dishId ?? null;
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (q) return options.filter((o) => o.name.toLowerCase().includes(q));
-    return options.filter((o) => {
+    const candidates = options.filter((o) => o.id !== currentDishId);
+    if (q) return candidates.filter((o) => o.name.toLowerCase().includes(q));
+    return candidates.filter((o) => {
       if (!fitsSlot(o, slot)) return false;
       if (chip === 'quick') return o.tags.includes('quick') || o.prepMinutes <= 30;
       if (chip === 'light') return o.tags.includes('light');
       if (chip === 'discovery') return o.status === 'discovery';
       return true;
     });
-  }, [options, query, chip, slot]);
+  }, [options, query, chip, slot, currentDishId]);
 
   const apply = (dishId: string | null, name: string) =>
     start(async () => {
@@ -137,19 +151,27 @@ export function EditMealSheet({ meal, currentName, options }: { meal: EditMeal; 
               {pending ? '…' : idea === 'none' ? 'Pas d’idée, réessaie' : '✨ Une idée de l’IA'}
             </button>
           )}
-          {shown.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              disabled={pending}
-              onClick={() => apply(o.id, o.name)}
-              className="relative h-24 overflow-hidden rounded-xl text-left text-white"
-            >
-              <DishPhoto url={o.photoUrl} name={o.name} variant="thumb" />
-              <span className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent" />
-              <span className="absolute inset-x-1.5 bottom-1 text-[11px] font-bold leading-tight">{o.name}</span>
-            </button>
-          ))}
+          {shown.map((o) => {
+            const planned = alreadyPlannedLabel(weekMeals, o.id, meal.id);
+            return (
+              <button
+                key={o.id}
+                type="button"
+                disabled={pending}
+                onClick={() => apply(o.id, o.name)}
+                className="relative h-24 overflow-hidden rounded-xl text-left text-white"
+              >
+                <DishPhoto url={o.photoUrl} name={o.name} variant="thumb" />
+                <span className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent" />
+                {planned && (
+                  <span className="absolute left-1 top-1 right-1 rounded-lg bg-cream/95 px-1.5 py-0.5 text-[9px] font-extrabold leading-tight text-ink">
+                    {planned}
+                  </span>
+                )}
+                <span className="absolute inset-x-1.5 bottom-1 text-[11px] font-bold leading-tight">{o.name}</span>
+              </button>
+            );
+          })}
         </div>
         {idea && idea !== 'none' && <p className="mt-2 text-[13px] text-ink-soft">💡 {idea.reason}</p>}
         {shown.length === 0 && <p className="mt-2 text-[13px] text-ink-soft">Aucun plat ne correspond.</p>}

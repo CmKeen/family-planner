@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCountdown, formatDeadline, formatLongDate, formatShortDate } from './format';
+import { alreadyPlannedLabel, formatCountdown, formatDeadline, formatLongDate, formatShortDate } from './format';
 
 describe('format', () => {
   it('formats a deadline in Brussels time', () => {
@@ -16,5 +16,23 @@ describe('format', () => {
     expect(formatCountdown(new Date('2026-12-04T13:10:00Z'), now)).toBe('3 h');
     expect(formatCountdown(new Date('2026-12-04T10:30:00Z'), now)).toBe("moins d'1 h");
     expect(formatCountdown(new Date('2026-12-04T09:00:00Z'), now)).toBe('terminé');
+  });
+});
+
+describe('alreadyPlannedLabel', () => {
+  const meals = [
+    { id: 'm1', date: '2026-12-07', slot: 'dinner' as const, dishId: 'tacos' },
+    { id: 'm2', date: '2026-12-10', slot: 'lunch' as const, dishId: 'tacos' },
+    { id: 'm3', date: '2026-12-11', slot: 'dinner' as const, dishId: 'pizza' },
+  ];
+
+  it('names every other meal where the dish is already planned', () => {
+    expect(alreadyPlannedLabel(meals, 'tacos', 'm3')).toBe('Déjà prévu lundi soir, jeudi midi');
+  });
+
+  it('ignores the meal being changed and dishes not in the week', () => {
+    expect(alreadyPlannedLabel(meals, 'pizza', 'm3')).toBeNull();
+    expect(alreadyPlannedLabel(meals, 'sushi', 'm1')).toBeNull();
+    expect(alreadyPlannedLabel(meals, 'tacos', 'm1')).toBe('Déjà prévu jeudi midi');
   });
 });

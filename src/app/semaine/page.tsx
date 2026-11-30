@@ -120,12 +120,11 @@ async function Week({ searchParams }: { searchParams: Promise<Record<string, str
       loadCatalog(db, { forDate: view.week.startDate }),
       db.select({ id: dishesTable.id, photoUrl: dishesTable.photoUrl }).from(dishesTable),
     ]);
-    const inWeek = new Set(view.meals.map((m) => m.meal.dishId).filter(Boolean));
     editOptions = catalog
-      .filter((c) => !inWeek.has(c.id))
       .map((c) => ({ ...c, photoUrl: photos.find((p) => p.id === c.id)?.photoUrl ?? null }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
+  const weekMeals = view.meals.map(({ meal }) => ({ id: meal.id, date: meal.date, slot: meal.slot, dishId: meal.dishId }));
   const locked = view.week.status === 'locked';
   const nameOf = (id: string) => view.members.find((m) => m.id === id);
   let lastDate = '';
@@ -162,6 +161,7 @@ async function Week({ searchParams }: { searchParams: Promise<Record<string, str
                       meal={{ id: meal.id, date: meal.date, slot: meal.slot, kind: meal.kind, presentMemberIds }}
                       currentName={dish?.name ?? null}
                       options={editOptions}
+                      weekMeals={weekMeals}
                     />
                   )}
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3.5">
