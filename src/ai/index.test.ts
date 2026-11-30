@@ -174,3 +174,54 @@ describe('enrichment prompt', () => {
     expect(r.photoQuery).toBe('salmon gratin');
   });
 });
+
+describe('ai.planWeek with guidance', () => {
+  const guided = (): PlanInput => {
+    const inp = input();
+    inp.catalog.push(dish('restes', { prepMinutes: 5 }));
+    inp.guidance = {
+      notes: [
+        { author: 'Maman', role: 'boss', text: 'J’ai du poulet à finir' },
+        { author: 'Emma', role: 'member', text: 'des burgers !' },
+      ],
+      habits: [{ weekday: 'sun', slot: 'dinner', text: 'On mange les restes', pinnedDishId: 'restes' }],
+    };
+    return inp;
+  };
+
+  it('plan prompt carries parent instructions and child wishes separately', async () => {
+    let user = '';
+    let system = '';
+    const ai = createAi(
+      fakeClient((s, u) => {
+        system = s;
+        user = u;
+        return { meals: [] };
+      }),
+    );
+    await ai.planWeek(guided());
+    const body = JSON.parse(user);
+    expect(JSON.stringify(body.consignes)).toContain('J’ai du poulet à finir');
+    expect(JSON.stringify(body.consignes)).not.toContain('des burgers');
+    expect(JSON.stringify(body.envies)).toContain('des burgers !');
+    expect(JSON.stringify(body.consignes)).toContain('On mange les restes');
+    expect(system).toContain('passent toujours avant une consigne');
+  });
+
+  it('AI plan that ignores a pin is corrected, not rejected', async () => {
+    const inp = guided();
+    const base = planWeek(inp);
+    const used = new Set(base.map((p) => p.dishId));
+    const other = inp.catalog.find((c) => c.tags.length === 0 && !used.has(c.id) && c.id !== 'restes')!;
+    const aiPlan = base.map((p) => (p.date === '2026-12-13' && p.slot === 'dinner' ? { ...p, dishId: other.id } : p));
+    const r = await createAi(fakeClient(() => ({ meals: aiPlan }))).planWeek(inp);
+    expect(r.source).toBe('ai');
+    expect(r.plan.find((p) => p.date === '2026-12-13' && p.slot === 'dinner')?.dishId).toBe('restes');
+  });
+
+  it('fallback plan honours pins', async () => {
+    const r = await createAi(null).planWeek(guided());
+    expect(r.source).toBe('fallback');
+    expect(r.plan.find((p) => p.date === '2026-12-13' && p.slot === 'dinner')?.dishId).toBe('restes');
+  });
+});

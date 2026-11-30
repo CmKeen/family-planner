@@ -1,5 +1,5 @@
 import type { KosherRules } from '@/domain/kosher';
-import type { CatalogDish, PlanInput } from '@/domain/planner';
+import type { CatalogDish, PlanGuidance, PlanInput } from '@/domain/planner';
 import { DISH_TAGS } from '@/domain/types';
 
 const KOSHER_RULES = (rules: KosherRules) => `RÈGLES CASHER (absolues, jamais d'exception) :
@@ -30,6 +30,29 @@ function compactCatalog(catalog: CatalogDish[], memberNames: Record<string, stri
   }));
 }
 
+const DAY_FR: Record<string, string> = { mon: 'lundi', tue: 'mardi', wed: 'mercredi', thu: 'jeudi', fri: 'vendredi', sat: 'samedi', sun: 'dimanche' };
+const SLOT_WORD: Record<string, string> = { lunch: 'midi', dinner: 'soir' };
+
+const GUIDANCE_RULES = `CONSIGNES, ENVIES ET HABITUDES :
+- "consignes" : demandes des parents (et habitudes de la famille, par jour). À respecter.
+- "envies" : souhaits des enfants. À placer si possible, sans obligation.
+- "platsImposes" : ces repas sont déjà fixés, mets exactement ce "dishId".
+- Les règles casher et Shabbat passent toujours avant une consigne.`;
+
+function guidanceJson(g: PlanGuidance | undefined) {
+  if (!g) return {};
+  return {
+    consignes: [
+      ...g.notes.filter((n) => n.role === 'boss').map((n) => ({ de: n.author, texte: n.text })),
+      ...g.habits.filter((h) => h.text).map((h) => ({ habitude: `${DAY_FR[h.weekday]} ${SLOT_WORD[h.slot]}`, texte: h.text })),
+    ],
+    envies: g.notes.filter((n) => n.role === 'member').map((n) => ({ de: n.author, texte: n.text })),
+    platsImposes: g.habits
+      .filter((h) => h.pinnedDishId)
+      .map((h) => ({ jour: DAY_FR[h.weekday], slot: h.slot, dishId: h.pinnedDishId })),
+  };
+}
+
 export function planPrompts(input: PlanInput, memberNames: Record<string, string> = {}) {
   const system = `Tu es le planificateur de repas d'une famille juive belge de 4 personnes (2 parents, 2 ados de 13 et 15 ans) qui mange casher.
 Ton but : un menu de la semaine que tout le monde aura envie de manger, varié, qui soulage la mère qui cuisine.
@@ -44,6 +67,8 @@ RÈGLES :
 - Exactement ${input.settings.discoveriesPerWeek} plat(s) "discovery" maximum, uniquement sur des repas "normal".
 - Si aucun plat ne convient à un repas, mets "dishId": null et explique en français dans "emptyReason".
 
+${GUIDANCE_RULES}
+
 Réponds UNIQUEMENT en JSON : {"meals":[{"date":"YYYY-MM-DD","slot":"lunch"|"dinner","dishId":"<id>"|null,"emptyReason"?:"..."}]} avec une entrée par repas demandé.`;
 
   const user = JSON.stringify({
@@ -55,6 +80,7 @@ Réponds UNIQUEMENT en JSON : {"meals":[{"date":"YYYY-MM-DD","slot":"lunch"|"din
       presents: s.presentMemberIds.map((m) => memberNames[m] ?? m),
     })),
     catalogue: compactCatalog(input.catalog, memberNames),
+    ...guidanceJson(input.guidance),
   });
   return { system, user };
 }
@@ -90,7 +116,7 @@ export function alternativePrompts(
 ${SLOT_KINDS}
 
 - Utilise uniquement un "id" du catalogue, jamais un id de la liste "exclus".
-- Tiens compte des raisons données et des avis des présents.
+- Tiens compte des raisons données, de l'"habitude" de ce repas s'il y en a une, et des avis des présents.
 Réponds UNIQUEMENT en JSON : {"dishId":"<id>"|null,"reason":"<une phrase courte en français pour la mère, ex. « Plus léger, et Léo adore »>"}`;
   const user = JSON.stringify({
     repas: target && {
@@ -100,6 +126,7 @@ Réponds UNIQUEMENT en JSON : {"dishId":"<id>"|null,"reason":"<une phrase courte
       presents: target.presentMemberIds.map((m) => memberNames[m] ?? m),
     },
     raisons: input.reasons,
+    habitude: target ? input.guidance?.habits.find((h) => h.weekday === target.weekday && h.slot === target.slot && h.text)?.text : undefined,
     exclus: input.excludeDishIds,
     catalogue: compactCatalog(input.catalog, memberNames),
   });

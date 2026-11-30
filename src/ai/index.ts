@@ -1,5 +1,5 @@
 import { checkKosher, describeViolation, type KosherRules } from '@/domain/kosher';
-import { fitsSlot, validatePlan, type PlanAssignment } from '@/domain/planner';
+import { fitsSlot, pinsFor, validatePlan, type PlanAssignment } from '@/domain/planner';
 import type { Settings } from '@/domain/settings';
 import { env } from '@/lib/env';
 import { log } from '@/lib/log';
@@ -40,7 +40,12 @@ export function createAi(client: LlmClient | null, memberNames: Record<string, s
   return {
     async planWeek(input) {
       const plan = await ask('planWeek', planPrompts(input, memberNames), TIMEOUT.plan, (raw) => {
-        const meals: PlanAssignment[] = PlanResponseSchema.parse(raw).meals;
+        const pins = pinsFor(input.slots, input.guidance?.habits ?? [], input.catalog);
+        // Habits' pinned dishes win over whatever the AI put there.
+        const meals: PlanAssignment[] = PlanResponseSchema.parse(raw).meals.map((m) => {
+          const pinned = pins.get(`${m.date}|${m.slot}`);
+          return pinned ? { date: m.date, slot: m.slot, dishId: pinned } : m;
+        });
         const check = validatePlan(input, meals);
         if (!check.ok) throw new Error(`invalid plan: ${check.errors.join('; ')}`);
         return meals;
