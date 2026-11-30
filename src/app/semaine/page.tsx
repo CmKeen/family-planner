@@ -134,7 +134,7 @@ async function Week({ searchParams }: { searchParams: Promise<Record<string, str
       {switcher}
       <StatusBanner view={view} now={now} meId={me.id} />
       <div className="flex flex-col gap-4">
-        {view.meals.map(({ meal, dish, votes, comments, absent, changedSinceViewerVoted, presentMemberIds }) => {
+        {view.meals.map(({ meal, dish, votes, comments, absent, changedSinceViewerVoted, presentMemberIds, votableAfterLock }) => {
           const showDay = meal.date !== lastDate;
           lastDate = meal.date;
           const myVote = votes.find((v) => v.memberId === me.id)?.value ?? null;
@@ -173,8 +173,17 @@ async function Week({ searchParams }: { searchParams: Promise<Record<string, str
                 </div>
                 <div className="space-y-2.5 p-3">
                   {dish && (
-                    <ReactionBar mealId={meal.id} date={meal.date} slot={meal.slot} myVote={myVote} absent={amAbsent} disabled={locked} />
+                    <ReactionBar
+                      mealId={meal.id}
+                      date={meal.date}
+                      slot={meal.slot}
+                      myVote={myVote}
+                      absent={amAbsent}
+                      disabled={locked}
+                      votesOpen={votableAfterLock}
+                    />
                   )}
+                  {dish && votableAfterLock && <p className="px-1 text-[12px] opacity-85">Plat changé après validation : ton 👍/👎 est juste pour info.</p>}
                   <div className="flex items-center justify-between px-1 text-[12px] opacity-85">
                     <span className="flex flex-wrap gap-2">
                       {votes.map((v) => (

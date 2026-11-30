@@ -27,6 +27,8 @@ import {
   lockWeek,
   refreshAlternative,
   releaseWeek,
+  remainingForMembers,
+  restoreMeal,
   setMealDish,
   vote,
   WeekLockedError,
@@ -240,7 +242,7 @@ describe('views', () => {
     const view = await getWeekView(db, week.id, fam.kid2.id);
     const row = view.meals.find((x) => x.meal.id === m.id)!;
     expect(row.changedSinceViewerVoted).toBe(true);
-    expect(row.votes).toHaveLength(2);
+    expect(row.votes).toHaveLength(0); // those votes were about the previous dish
     expect(view.members).toHaveLength(4);
     expect(view.meals[0].meal.date).toBe('2026-12-07');
   });
@@ -413,5 +415,56 @@ describe('proposeAlternative', () => {
     expect(idea?.dishId).toBeTruthy();
     expect(before.map((x) => x.dishId)).not.toContain(idea!.dishId);
     expect(await mealsOf(week.id)).toEqual(before);
+  });
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
+describe('votes after a dish change', () => {
+  it('hides votes cast for the previous dish, flags old comments, and undo brings them back', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    await vote(db, m.id, fam.kid1.id, 'down');
+    await addComment(db, m.id, fam.kid1.id, 'comment', 'Pas fan');
+    await tick();
+    const other = catalog.find((d) => d.id !== m.dishId && d.kosherCategory !== 'dairy')!;
+    const { snapshot } = await setMealDish(db, m.id, other.id, fam.mum.id);
+
+    let row = (await getWeekView(db, week.id, fam.kid1.id)).meals.find((x) => x.meal.id === m.id)!;
+    expect(row.votes).toEqual([]);
+    expect(row.comments.map((c) => [c.text, c.beforeChange])).toEqual([['Pas fan', true]]);
+    expect((await remainingForMembers(db, week.id, [fam.kid1.id])).get(fam.kid1.id)).toBeGreaterThan(0);
+
+    await tick();
+    await vote(db, m.id, fam.kid2.id, 'up');
+    row = (await getWeekView(db, week.id, fam.kid1.id)).meals.find((x) => x.meal.id === m.id)!;
+    expect(row.votes).toEqual([{ memberId: fam.kid2.id, value: 'up' }]);
+
+    await restoreMeal(db, m.id, snapshot, fam.mum.id);
+    row = (await getWeekView(db, week.id, fam.kid1.id)).meals.find((x) => x.meal.id === m.id)!;
+    expect(row.votes.map((v) => v.memberId).sort()).toEqual([fam.kid1.id, fam.kid2.id].sort());
+    expect(row.comments[0].beforeChange).toBe(false);
+  });
+
+  it('after the lock, only a meal changed since then takes votes, for information', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    await lockWeek(db, week.id, fam.mum.id);
+    await tick();
+    const changed = await mealAt(week.id, '2026-12-07', 'dinner');
+    const untouched = await mealAt(week.id, '2026-12-08', 'dinner');
+    const other = catalog.find((d) => d.id !== changed.dishId && d.kosherCategory !== 'dairy')!;
+    await setMealDish(db, changed.id, other.id, fam.mum.id);
+    await tick();
+
+    await vote(db, changed.id, fam.kid1.id, 'up');
+    await expect(vote(db, untouched.id, fam.kid1.id, 'up')).rejects.toBeInstanceOf(WeekLockedError);
+    await expect(addComment(db, changed.id, fam.kid1.id, 'comment', 'hey')).rejects.toBeInstanceOf(WeekLockedError);
+
+    const view = await getWeekView(db, week.id, fam.kid1.id);
+    const row = view.meals.find((x) => x.meal.id === changed.id)!;
+    expect(row.votableAfterLock).toBe(true);
+    expect(row.votes).toEqual([{ memberId: fam.kid1.id, value: 'up' }]);
+    expect(view.meals.find((x) => x.meal.id === untouched.id)!.votableAfterLock).toBe(false);
+    expect((await mealAt(week.id, '2026-12-07', 'dinner')).dishId).toBe(other.id);
   });
 });

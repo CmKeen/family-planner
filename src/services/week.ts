@@ -19,6 +19,7 @@ import type { Ai } from '@/ai';
 import { fitsSlot, type CatalogDish } from '@/domain/planner';
 import { buildSlots, slotKindFor, type PlannedSlot } from '@/domain/slots';
 import { remainingToReview } from '@/domain/progress';
+import { countsForDish, votableAfterLock } from '@/domain/votes';
 import { normalizeForMatch } from '@/domain/text';
 import { addDays, occurrenceInWeek, utcToBrusselsDate, weekdayOf } from '@/domain/time';
 import type { Slot } from '@/domain/types';
@@ -172,7 +173,10 @@ export async function vote(
   value: 'up' | 'down' | null,
   now: Date = new Date(),
 ): Promise<void> {
-  const week = await assertNotLocked(db, mealId, now);
+  // A meal a parent changed after the lock still takes 👍/👎, for information only.
+  const { meal, week } = await weekOfMeal(db, mealId);
+  const closed = week.status === 'locked' || now >= week.deadlineAt;
+  if (closed && !votableAfterLock(meal, week)) throw new WeekLockedError();
   if (value === null) {
     await db.delete(votes).where(and(eq(votes.mealId, mealId), eq(votes.memberId, memberId)));
   } else {
@@ -522,7 +526,7 @@ export async function autoLock(db: Db, weekId: string): Promise<boolean> {
     : [];
   for (const m of weekMeals) {
     if (!m.alternativeDishId) continue;
-    const mine = voteRows.filter((v) => v.mealId === m.id);
+    const mine = voteRows.filter((v) => v.mealId === m.id && countsForDish(v, m.changedAt));
     const down = mine.filter((v) => v.value === 'down').length;
     const up = mine.filter((v) => v.value === 'up').length;
     if (down > up) await acceptAlternative(db, m.id);
@@ -538,10 +542,13 @@ export interface WeekMealView {
   dish: Dish | null;
   alternative: Dish | null;
   votes: { memberId: string; value: 'up' | 'down' }[];
-  comments: { id: string; memberId: string; kind: 'comment' | 'suggestion'; text: string; createdAt: Date }[];
+  /** beforeChange: written about the dish that was there before a parent changed it. */
+  comments: { id: string; memberId: string; kind: 'comment' | 'suggestion'; text: string; createdAt: Date; beforeChange: boolean }[];
   presentMemberIds: string[];
   absent: { memberId: string; note: string | null }[];
   changedSinceViewerVoted: boolean;
+  /** Changed after the lock: 👍/👎 open again, for information only. */
+  votableAfterLock: boolean;
 }
 
 export interface WeekView {
@@ -591,18 +598,27 @@ export async function getWeekView(db: Db, weekId: string, viewerId: string): Pro
     meals: weekMeals.map((meal) => {
       const mealVotes = voteRows.filter((v) => v.mealId === meal.id);
       const mine = mealVotes.find((v) => v.memberId === viewerId);
+      const changedAt = meal.changedAt;
       const p = presence(memberRows, absenceRows, meal.date, meal.slot);
       return {
         meal,
         dish: meal.dishId ? (dishMap.get(meal.dishId) ?? null) : null,
         alternative: meal.alternativeDishId ? (dishMap.get(meal.alternativeDishId) ?? null) : null,
-        votes: mealVotes.map((v) => ({ memberId: v.memberId, value: v.value })),
+        votes: mealVotes.filter((v) => countsForDish(v, changedAt)).map((v) => ({ memberId: v.memberId, value: v.value })),
         comments: commentRows
           .filter((c) => c.mealId === meal.id)
-          .map((c) => ({ id: c.id, memberId: c.memberId, kind: c.kind, text: c.text, createdAt: c.createdAt })),
+          .map((c) => ({
+            id: c.id,
+            memberId: c.memberId,
+            kind: c.kind,
+            text: c.text,
+            createdAt: c.createdAt,
+            beforeChange: !!changedAt && c.createdAt < changedAt,
+          })),
         presentMemberIds: p.present.map((m) => m.id),
         absent: p.absent.map((a) => ({ memberId: a.member.id, note: a.note })),
         changedSinceViewerVoted: !!(mine && meal.changedAt && meal.changedAt > mine.updatedAt),
+        votableAfterLock: votableAfterLock(meal, week),
       };
     }),
   };
@@ -622,7 +638,7 @@ export async function remainingForMembers(db: Db, weekId: string, memberIds: str
   ]);
   const facts = weekMeals.map((m) => ({
     hasDish: !!m.dishId,
-    voterIds: voteRows.filter((v) => v.mealId === m.id).map((v) => v.memberId),
+    voterIds: voteRows.filter((v) => v.mealId === m.id && countsForDish(v, m.changedAt)).map((v) => v.memberId),
     absentIds: presence(memberRows, absenceRows, m.date, m.slot).absent.map((a) => a.member.id),
   }));
   return new Map(memberIds.map((id) => [id, remainingToReview(facts, id)]));

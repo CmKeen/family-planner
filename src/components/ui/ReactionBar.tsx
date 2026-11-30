@@ -16,6 +16,7 @@ export function ReactionBar({
   myVote,
   absent,
   disabled,
+  votesOpen = false,
   tone = 'dark',
 }: {
   mealId: string;
@@ -24,6 +25,8 @@ export function ReactionBar({
   myVote: Vote;
   absent: boolean;
   disabled: boolean;
+  /** Keeps 👍/👎 usable on a closed week (a meal changed after the lock: vote for information only). */
+  votesOpen?: boolean;
   tone?: 'dark' | 'light';
 }) {
   const [pending, start] = useTransition();
@@ -56,7 +59,7 @@ export function ReactionBar({
       <button
         type="button"
         aria-pressed={vote === 'up'}
-        disabled={disabled}
+        disabled={disabled && !votesOpen}
         onClick={() => castVote('up')}
         className={`${btn} ${vote === 'up' ? on : base}`}
       >
@@ -65,7 +68,7 @@ export function ReactionBar({
       <button
         type="button"
         aria-pressed={vote === 'down'}
-        disabled={disabled}
+        disabled={disabled && !votesOpen}
         onClick={() => castVote('down')}
         className={`${btn} ${vote === 'down' ? on : base}`}
       >

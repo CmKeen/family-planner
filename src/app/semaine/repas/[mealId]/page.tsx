@@ -39,7 +39,7 @@ async function Meal({ params }: { params: Promise<{ mealId: string }> }) {
   }
   const view = await getWeekView(db, row.weekId, me.id);
   const item = view.meals.find((m) => m.meal.id === mealId)!;
-  const { meal, dish, comments, votes, absent } = item;
+  const { meal, dish, comments, votes, absent, votableAfterLock } = item;
   const locked = view.week.status === 'locked';
   const catalog = await loadCatalog(db, { forDate: view.week.startDate });
   const nameOf = (id: string) => view.members.find((m) => m.id === id)?.name ?? '?';
@@ -81,7 +81,9 @@ async function Meal({ params }: { params: Promise<{ mealId: string }> }) {
             myVote={votes.find((v) => v.memberId === me.id)?.value ?? null}
             absent={absent.some((a) => a.memberId === me.id)}
             disabled={locked}
+            votesOpen={votableAfterLock}
           />
+          {votableAfterLock && <p className="mt-2 px-1 text-[12px] text-white/85">Plat changé après validation : ton 👍/👎 est juste pour info.</p>}
         </div>
       )}
 
@@ -100,6 +102,7 @@ async function Meal({ params }: { params: Promise<{ mealId: string }> }) {
         ))}
         {comments.map((c) => (
           <li key={c.id} className="rounded-2xl bg-white px-3 py-2 text-[14px] shadow-sm">
+            {c.beforeChange && <span className="mb-0.5 block text-[11px] font-bold uppercase tracking-wide text-ink-soft">Sur l’ancien plat</span>}
             <b>{nameOf(c.memberId)}</b> {c.kind === 'suggestion' ? 'propose ' : ': '}
             {c.kind === 'suggestion' ? <i>« {c.text} »</i> : c.text}
           </li>
