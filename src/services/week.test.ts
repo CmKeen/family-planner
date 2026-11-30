@@ -20,6 +20,7 @@ import {
   dismissAlternative,
   getActiveWeekId,
   getWeekTabs,
+  proposeAlternative,
   declareAbsence,
   getToday,
   getWeekView,
@@ -400,5 +401,17 @@ describe('getWeekTabs', () => {
     const saturday = new Date('2026-12-12T10:00:00Z');
     expect(await getWeekTabs(db, saturday, fam.kid1)).toEqual({ current: current.id, next: null, defaultId: current.id });
     expect((await getWeekTabs(db, saturday, fam.dad)).next).toBe(next.id);
+  });
+});
+
+describe('proposeAlternative', () => {
+  it('suggests a fitting dish not already in the week and changes nothing', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const before = await mealsOf(week.id);
+    const m = before.find((x) => x.date === '2026-12-08' && x.slot === 'dinner')!;
+    const idea = await proposeAlternative(db, ai, m.id);
+    expect(idea?.dishId).toBeTruthy();
+    expect(before.map((x) => x.dishId)).not.toContain(idea!.dishId);
+    expect(await mealsOf(week.id)).toEqual(before);
   });
 });

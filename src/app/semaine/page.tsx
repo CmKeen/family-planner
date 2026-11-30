@@ -12,6 +12,9 @@ import { getWeekTabs, getWeekView, type WeekView } from '@/services/week';
 import { listPendingNotes } from '@/services/guidance';
 import { GenerateDraftButton } from '../chef/GenerateDraftButton';
 import { NotesCard } from './NotesCard';
+import { EditMealSheet, type EditOption } from './EditMealSheet';
+import { loadCatalog } from '@/services/catalogue';
+import { dishes as dishesTable } from '@/db/schema';
 
 export default function WeekPage({ searchParams }: PageProps<'/semaine'>) {
   return (
@@ -111,6 +114,18 @@ async function Week({ searchParams }: { searchParams: Promise<Record<string, str
   }
 
   const view = await getWeekView(db, weekId, me.id);
+  let editOptions: EditOption[] = [];
+  if (isBoss) {
+    const [catalog, photos] = await Promise.all([
+      loadCatalog(db, { forDate: view.week.startDate }),
+      db.select({ id: dishesTable.id, photoUrl: dishesTable.photoUrl }).from(dishesTable),
+    ]);
+    const inWeek = new Set(view.meals.map((m) => m.meal.dishId).filter(Boolean));
+    editOptions = catalog
+      .filter((c) => !inWeek.has(c.id))
+      .map((c) => ({ ...c, photoUrl: photos.find((p) => p.id === c.id)?.photoUrl ?? null }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
   const locked = view.week.status === 'locked';
   const nameOf = (id: string) => view.members.find((m) => m.id === id);
   let lastDate = '';
@@ -120,7 +135,7 @@ async function Week({ searchParams }: { searchParams: Promise<Record<string, str
       {switcher}
       <StatusBanner view={view} now={now} meId={me.id} />
       <div className="flex flex-col gap-4">
-        {view.meals.map(({ meal, dish, votes, comments, absent, changedSinceViewerVoted }) => {
+        {view.meals.map(({ meal, dish, votes, comments, absent, changedSinceViewerVoted, presentMemberIds }) => {
           const showDay = meal.date !== lastDate;
           lastDate = meal.date;
           const myVote = votes.find((v) => v.memberId === me.id)?.value ?? null;
@@ -142,6 +157,13 @@ async function Week({ searchParams }: { searchParams: Promise<Record<string, str
                     {dish?.status === 'discovery' && <Badge kind="decouverte" />}
                     {changedSinceViewerVoted && <Badge kind="modifie" />}
                   </div>
+                  {isBoss && (
+                    <EditMealSheet
+                      meal={{ id: meal.id, date: meal.date, slot: meal.slot, kind: meal.kind, presentMemberIds }}
+                      currentName={dish?.name ?? null}
+                      options={editOptions}
+                    />
+                  )}
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3.5">
                     <h3 data-dish-name className="font-display text-[23px] font-bold leading-tight">
                       {dish?.name ?? meal.emptyReason ?? 'Pas de repas'}

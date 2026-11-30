@@ -2,15 +2,13 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { getDb } from '@/db/client';
 import { Card, Forbidden, NoIdentity, Screen, ScreenSkeleton } from '@/components/Screen';
-import { Badge, kindBadge } from '@/components/ui/Badge';
 import { DishPhoto } from '@/components/ui/DishPhoto';
 import { formatDeadline, formatShortDate, SLOT_FR } from '@/domain/format';
-import { fitsSlot } from '@/domain/planner';
-import { loadCatalog } from '@/services/catalogue';
 import { listPendingNotes, listWeekNotes } from '@/services/guidance';
 import { getCurrentMember } from '@/services/identity';
 import { getActiveWeekId, getPendingDecisions, getWeekView, NOBODY_HOME, type WeekMealView } from '@/services/week';
-import { ChangeDish, DecisionButtons, WeekButtons } from './ChefControls';
+import { DecisionButtons, WeekButtons } from './ChefControls';
+import { utcToBrusselsDate } from '@/domain/time';
 import { GenerateDraftButton } from './GenerateDraftButton';
 
 export default function ChefPage() {
@@ -52,7 +50,6 @@ async function Chef() {
 
   const view = await getWeekView(db, weekId, me.id);
   const { week } = view;
-  const catalog = await loadCatalog(db, { forDate: week.startDate });
   const isDecision = (m: WeekMealView) => !!m.alternative || !!m.meal.alternativeReason?.startsWith(NOBODY_HOME);
   // Decisions from another week too (e.g. this week's meals after next week's draft exists).
   const pending = await getPendingDecisions(db, now);
@@ -128,33 +125,12 @@ async function Chef() {
         </section>
       )}
 
-      <section className="mb-6">
-        <h2 className="mb-2 px-1 font-display text-[22px] font-bold">Toute la semaine</h2>
-        <Card className="divide-y divide-ink/5 p-0">
-          {view.meals.map(({ meal, dish, votes, comments }) => {
-            const slot = { date: meal.date, weekday: 'mon' as const, slot: meal.slot, kind: meal.kind, presentMemberIds: [] };
-            const options = catalog.filter((c) => fitsSlot(c, slot)).map((c) => ({ id: c.id, name: c.name }));
-            const badge = kindBadge(meal.kind);
-            return (
-              <div key={meal.id} className="flex items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-bold uppercase tracking-[.08em] text-ink-soft">
-                    {formatShortDate(meal.date)} · {SLOT_FR[meal.slot]} {badge && <Badge kind={badge} tone="light" />}
-                  </div>
-                  <Link href={`/semaine/repas/${meal.id}`} className="block truncate font-semibold">
-                    {dish?.name ?? meal.emptyReason ?? 'Pas de repas'}
-                  </Link>
-                  <div className="text-[12px] text-ink-soft">
-                    {votes.filter((v) => v.value === 'up').length} 👍 · {votes.filter((v) => v.value === 'down').length} 👎
-                    {comments.length > 0 && ` · 💬 ${comments.length}`}
-                  </div>
-                </div>
-                <ChangeDish mealId={meal.id} currentId={meal.dishId} options={options} />
-              </div>
-            );
-          })}
-        </Card>
-      </section>
+      <Link
+        href={`/semaine?semaine=${week.startDate <= utcToBrusselsDate(now) ? 'cette' : 'prochaine'}`}
+        className="mb-4 flex items-center justify-between rounded-[22px] bg-white p-4 font-semibold shadow-[0_2px_12px_rgba(43,33,26,.06)]"
+      >
+        ✏️ Modifier le menu <span className="text-ink-soft">La semaine →</span>
+      </Link>
 
       {habitsLink}
 

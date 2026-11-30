@@ -8,7 +8,6 @@ import {
   lockWeekAction,
   regenerateWeekAction,
   releaseWeekAction,
-  setMealDishAction,
 } from '@/actions/boss';
 
 const primary =
@@ -27,34 +26,6 @@ export function DecisionButtons({ mealId }: { mealId: string }) {
         Garder l’original
       </button>
     </div>
-  );
-}
-
-export function ChangeDish({
-  mealId,
-  currentId,
-  options,
-}: {
-  mealId: string;
-  currentId: string | null;
-  options: { id: string; name: string }[];
-}) {
-  const [pending, start] = useTransition();
-  return (
-    <select
-      aria-label="Changer le plat"
-      disabled={pending}
-      value={currentId ?? ''}
-      onChange={(e) => start(async () => { await setMealDishAction(mealId, e.target.value || null); })}
-      className="max-w-[46%] truncate rounded-xl border border-ink/10 bg-cream px-2 py-1.5 text-[13px] font-semibold"
-    >
-      <option value="">— Pas de repas —</option>
-      {options.map((o) => (
-        <option key={o.id} value={o.id}>
-          {o.name}
-        </option>
-      ))}
-    </select>
   );
 }
 

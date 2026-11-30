@@ -374,6 +374,28 @@ export async function refreshAlternative(
   await db.update(meals).set({ alternativeDishId, alternativeReason }).where(eq(meals.id, mealId));
 }
 
+/** "Une idée de l'IA" in the edit sheet: one fitting dish not already in the week. Saves nothing. */
+export async function proposeAlternative(db: Db, ai: Ai, mealId: string): Promise<{ dishId: string; reason: string } | null> {
+  const { meal, week } = await weekOfMeal(db, mealId);
+  const { settings, memberRows, slots } = await weekRangeFacts(db, week.startDate);
+  const target = slots.find((s) => s.date === meal.date && s.slot === meal.slot);
+  if (!target) return null;
+  const weekMeals = await db.select().from(meals).where(eq(meals.weekId, week.id));
+  const exclude = weekMeals.flatMap((m) => [m.dishId, m.alternativeDishId]).filter((x): x is string => !!x);
+  const r = await ai.suggestAlternative({
+    slots,
+    catalog: await loadCatalog(db, { forDate: week.startDate }),
+    settings,
+    guidance: await loadGuidance(db, week.id),
+    seed: seedFrom(`${mealId}|idea|${Date.now()}`),
+    date: meal.date,
+    slot: meal.slot,
+    excludeDishIds: exclude,
+    reasons: await reasonsFor(db, meal, target, memberRows),
+  });
+  return r.dishId ? { dishId: r.dishId, reason: r.reason } : null;
+}
+
 // ---------------------------------------------------------------------------
 // Boss decisions
 

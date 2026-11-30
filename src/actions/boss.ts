@@ -7,7 +7,10 @@ import { nextWeekStart } from '@/domain/time';
 import { appAi } from '@/services/app';
 import { regenerateToken, requireBoss } from '@/services/identity';
 import { updateSettings } from '@/services/settings';
-import { acceptAlternative, dismissAlternative, lockWeek, regenerateWeek, releaseWeek, setMealDish } from '@/services/week';
+import { acceptAlternative, dismissAlternative, lockWeek, proposeAlternative, regenerateWeek, releaseWeek, setMealDish } from '@/services/week';
+import { dishes } from '@/db/schema';
+import { eq } from 'drizzle-orm';
+import { log } from '@/lib/log';
 import { catalogueShortfall, draftAndAnnounce } from '@/services/tick';
 import { webPushSender } from '@/services/push';
 import { notifyWeekLocked, notifyMenuReady } from '@/services/notifications';
@@ -101,4 +104,21 @@ export async function regenerateWeekAction(weekId: string, extraText?: string): 
   }
   refreshViews();
   return { ok: true };
+}
+
+/** "Une idée de l'IA" in the edit sheet: shown to the parent first, applied only if they tap it. */
+export async function aiIdeaAction(
+  mealId: string,
+): Promise<{ dishId: string; name: string; photoUrl: string | null; reason: string } | null> {
+  await requireBoss();
+  const db = getDb();
+  try {
+    const idea = await proposeAlternative(db, await appAi(db), mealId);
+    if (!idea) return null;
+    const [dish] = await db.select().from(dishes).where(eq(dishes.id, idea.dishId));
+    return dish ? { dishId: dish.id, name: dish.name, photoUrl: dish.photoUrl, reason: idea.reason } : null;
+  } catch (error) {
+    log.error('aiIdeaAction failed', { mealId, error: String(error) });
+    return null;
+  }
 }
