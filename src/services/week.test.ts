@@ -6,6 +6,7 @@ import { meals, weeks, type Dish } from '@/db/schema';
 import { createAi } from '@/ai';
 import type { Ai } from '@/ai';
 import { updateSettings } from './settings';
+import { addNote, listPendingNotes, listWeekNotes, saveHabit } from './guidance';
 import { seedCatalog, seedFamily, type Family } from './fixtures';
 import {
   acceptAlternative,
@@ -353,5 +354,30 @@ describe('regenerateWeek', () => {
     const week = await createDraft(db, ai, WEEK, NOW);
     await lockWeek(db, week.id, fam.mum.id);
     await expect(regenerateWeek(db, ai, week.id, NOW)).rejects.toBeInstanceOf(WeekLockedError);
+  });
+});
+
+describe('notes and habits in drafting', () => {
+  it('createDraft consumes pending notes into the new week', async () => {
+    await addNote(db, fam.mum.id, 'Plus de poisson');
+    const week = await createDraft(db, ai, WEEK, NOW);
+    expect(await listPendingNotes(db)).toEqual([]);
+    expect((await listWeekNotes(db, week.id)).map((n) => n.text)).toEqual(['Plus de poisson']);
+  });
+
+  it("regenerateWeek keeps the week's notes and adds the extra instruction", async () => {
+    await addNote(db, fam.mum.id, 'Plus de poisson');
+    const week = await createDraft(db, ai, WEEK, NOW);
+    await addNote(db, fam.kid1.id, 'des burgers !');
+    await regenerateWeek(db, ai, week.id, NOW, { text: 'Plus léger mardi', authorId: fam.dad.id });
+    expect((await listWeekNotes(db, week.id)).map((n) => n.text).sort()).toEqual(['Plus de poisson', 'Plus léger mardi', 'des burgers !']);
+    expect(await listPendingNotes(db)).toEqual([]);
+  });
+
+  it('createDraft honours a pinned habit', async () => {
+    const [restes] = await seedCatalog(db, [['Restes', 'parve', [], 5]]);
+    await saveHabit(db, { weekday: 'sun', slot: 'dinner', text: '', pinnedDishId: restes.id }, fam.mum.id);
+    const week = await createDraft(db, ai, WEEK, NOW);
+    expect((await mealAt(week.id, '2026-12-13', 'dinner')).dishId).toBe(restes.id);
   });
 });

@@ -8,6 +8,7 @@ import {
   meals,
   members,
   votes,
+  weekNotes,
   weeks,
   type Dish,
   type Meal,
@@ -23,6 +24,7 @@ import { addDays, occurrenceInWeek, utcToBrusselsDate, weekdayOf } from '@/domai
 import type { Slot } from '@/domain/types';
 import { addDishesByName, loadCatalog } from './catalogue';
 import { getSettings } from './settings';
+import { addNote, consumePendingNotes, loadGuidance } from './guidance';
 
 export class WeekLockedError extends Error {
   constructor() {
@@ -70,7 +72,8 @@ export async function createDraft(db: Db, ai: Ai, weekStart: string, now: Date):
 
   const { settings, slots } = await weekRangeFacts(db, weekStart);
   const catalog = await loadCatalog(db, { forDate: weekStart });
-  const { plan } = await ai.planWeek({ slots, catalog, settings, seed: seedFrom(weekStart) });
+  const guidance = await loadGuidance(db, existing?.id ?? null);
+  const { plan } = await ai.planWeek({ slots, catalog, settings, seed: seedFrom(weekStart), guidance });
 
   let deadlineAt = occurrenceInWeek(weekStart, settings.deadlineAt.day, settings.deadlineAt.time, 'before');
   if (deadlineAt <= now) deadlineAt = new Date(now.getTime() + 24 * 3600 * 1000);
@@ -105,15 +108,26 @@ export async function createDraft(db: Db, ai: Ai, weekStart: string, now: Date):
       )
       .onConflictDoNothing();
   }
+  await consumePendingNotes(db, week.id);
   return week;
 }
 
 /** Preview -> open. A deadline already passed moves to 24h from now so the family can react. Returns whether it changed. */
 /** "Refaire le menu": drops the meals (and their reactions) of a week not yet locked and plans it again. */
-export async function regenerateWeek(db: Db, ai: Ai, weekId: string, now: Date): Promise<Week> {
+export async function regenerateWeek(
+  db: Db,
+  ai: Ai,
+  weekId: string,
+  now: Date,
+  extra?: { text?: string; authorId: string },
+): Promise<Week> {
   const [w] = await db.select().from(weeks).where(eq(weeks.id, weekId));
   if (!w) throw new Error('Semaine introuvable');
   if (w.status === 'locked') throw new WeekLockedError();
+  if (extra?.text?.trim()) {
+    const note = await addNote(db, extra.authorId, extra.text);
+    await db.update(weekNotes).set({ weekId }).where(eq(weekNotes.id, note.id));
+  }
   await db.delete(meals).where(eq(meals.weekId, weekId));
   return createDraft(db, ai, w.startDate, now);
 }
@@ -330,6 +344,7 @@ export async function refreshAlternative(
       slots,
       catalog,
       settings,
+      guidance: await loadGuidance(db, week.id),
       seed: seedFrom(`${mealId}|${reasons.length}`),
       date: meal.date,
       slot: meal.slot,
