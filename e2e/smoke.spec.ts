@@ -37,6 +37,9 @@ test('a full week: kid reacts, boss picks the alternative and locks, kid sees it
   await row.getByRole('button', { name: /Choisir/ }).click();
   await expect(mum.locator('[data-chef-meal]').filter({ hasText: mealName })).toHaveCount(0);
   await mum.getByRole('button', { name: /Valider la semaine/ }).click();
+  // Other proposals may still be pending: the boss is asked first, and keeps the planned dishes.
+  const keep = mum.getByRole('button', { name: /Garder les plats prévus et valider/ });
+  if (await keep.isVisible().catch(() => false)) await keep.click();
   await expect(mum.getByText(/Menu validé/).first()).toBeVisible();
 
   // Back on the kid's phone: locked, reactions disabled.

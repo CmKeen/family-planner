@@ -36,7 +36,7 @@ export function AddDishes({ isBoss, status }: { isBoss: boolean; status: 'classi
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={addsClassics ? 4 : 2}
-        placeholder={isBoss ? 'Colle une liste de plats (un par ligne)\nSpaghetti bolognaise\nTacos\nQuiche lorraine…' : 'Un plat que tu aimerais goûter…'}
+        placeholder={!addsClassics ? (status === 'discovery' ? 'Un plat à découvrir…' : 'Un plat que tu aimerais goûter…') : 'Colle une liste de plats (un par ligne)\nSpaghetti bolognaise\nTacos\nQuiche lorraine…'}
         className="w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-[15px] outline-none focus:border-terracotta"
       />
       <button disabled={pending} className="w-full rounded-2xl bg-ink py-3 font-bold text-cream disabled:opacity-60">
