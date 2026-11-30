@@ -89,7 +89,7 @@ async function Chef() {
       </Card>
 
       {decisions.length > 0 && (
-        <section className="mb-6">
+        <section id="a-decider" className="mb-6">
           <h2 className="mb-2 px-1 font-display text-[22px] font-bold">À décider ({decisions.length})</h2>
           <div className="flex flex-col gap-3">
             {decisions.map(({ meal, dish, alternative, votes }) => (
@@ -153,7 +153,7 @@ async function Chef() {
       {week.status === 'locked' ? (
         <p className="mb-4 rounded-[20px] bg-[#3E6B48] px-4 py-3 font-bold text-white">Menu validé ✅</p>
       ) : (
-        <WeekButtons weekId={week.id} status={week.status} />
+        <WeekButtons weekId={week.id} status={week.status} pendingCount={view.meals.filter(isDecision).length} />
       )}
     </Screen>
   );

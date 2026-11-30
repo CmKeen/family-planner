@@ -393,7 +393,10 @@ export async function lockWeek(db: Db, weekId: string, bossId: string | null): P
     .set({ status: 'locked', lockedAt: new Date(), lockedBy: bossId })
     .where(and(eq(weeks.id, weekId), ne(weeks.status, 'locked')))
     .returning();
-  return rows.length > 0;
+  if (rows.length === 0) return false;
+  // Proposals nobody decided on before the lock are dropped: the planned dishes stay.
+  await db.update(meals).set({ alternativeDishId: null, alternativeReason: null }).where(eq(meals.weekId, weekId));
+  return true;
 }
 
 /** At the deadline without a boss decision: take alternatives only where the original got more 👎 than 👍. */

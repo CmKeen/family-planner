@@ -11,6 +11,7 @@ import { VoteBar } from './VoteBar';
 import { ReactionBar } from './ReactionBar';
 import { MemberFaces } from './MemberFaces';
 import { Badge } from './Badge';
+import { BottomSheet } from './BottomSheet';
 
 afterEach(cleanup);
 
@@ -37,6 +38,22 @@ describe('ui', () => {
     rerender(<VoteBar deadlineAt={deadline} remaining={0} href="/semaine" />);
     expect(container.querySelector('[data-pulse]')).toBeNull();
     expect(screen.getByText('Tout est bon ✅')).toBeTruthy();
+  });
+
+  it('BottomSheet renders nothing when closed and a dialog when open', () => {
+    const { rerender } = render(
+      <BottomSheet open={false} onClose={() => {}} title="Mardi soir">
+        <p>contenu</p>
+      </BottomSheet>,
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    rerender(
+      <BottomSheet open onClose={() => {}} title="Mardi soir">
+        <p>contenu</p>
+      </BottomSheet>,
+    );
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(screen.getByText('Mardi soir')).toBeTruthy();
   });
 
   it('ReactionBar disabled when week locked', () => {

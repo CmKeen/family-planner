@@ -27,6 +27,7 @@ import {
   setMealDish,
   vote,
   WeekLockedError,
+  NOBODY_HOME,
 } from './week';
 
 const WEEK = '2026-12-07';
@@ -162,6 +163,31 @@ describe('reactions and alternatives', () => {
     const other = catalog.find((d) => d.name === 'Couscous')!;
     await setMealDish(db, m.id, other.id);
     expect((await mealAt(week.id, '2026-12-07', 'dinner')).dishId).toBe(other.id);
+  });
+});
+
+describe('lockWeek and pending proposals', () => {
+  it('lockWeek clears pending alternatives but keeps the originals', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    const m = await mealAt(week.id, '2026-12-07', 'dinner');
+    await vote(db, m.id, fam.kid1.id, 'down');
+    await refreshAlternative(db, ai, m.id);
+    expect((await mealAt(week.id, '2026-12-07', 'dinner')).alternativeDishId).toBeTruthy();
+    await lockWeek(db, week.id, fam.mum.id);
+    const after = await mealAt(week.id, '2026-12-07', 'dinner');
+    expect(after.alternativeDishId).toBeNull();
+    expect(after.alternativeReason).toBeNull();
+    expect(after.dishId).toBe(m.dishId);
+    expect(await getPendingDecisions(db, NOW)).toEqual([]);
+  });
+
+  it('absence after lock still proposes an adjustment', async () => {
+    const week = await createDraft(db, ai, WEEK, NOW);
+    await lockWeek(db, week.id, fam.mum.id);
+    for (const x of [fam.mum, fam.dad, fam.kid1, fam.kid2]) await declareAbsence(db, x.id, '2026-12-09', 'dinner');
+    const m = await mealAt(week.id, '2026-12-09', 'dinner');
+    await refreshAlternative(db, ai, m.id);
+    expect((await mealAt(week.id, '2026-12-09', 'dinner')).alternativeReason?.startsWith(NOBODY_HOME)).toBe(true);
   });
 });
 

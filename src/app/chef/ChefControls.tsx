@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { BottomSheet } from '@/components/ui/BottomSheet';
 import {
   acceptAlternativeAction,
   dismissAlternativeAction,
@@ -57,9 +58,10 @@ export function ChangeDish({
   );
 }
 
-export function WeekButtons({ weekId, status }: { weekId: string; status: 'preview' | 'open' | 'locked' }) {
+export function WeekButtons({ weekId, status, pendingCount }: { weekId: string; status: 'preview' | 'open' | 'locked'; pendingCount: number }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [confirmLock, setConfirmLock] = useState(false);
   if (status === 'locked') return null;
   return (
     <div className="flex flex-col gap-2">
@@ -68,9 +70,46 @@ export function WeekButtons({ weekId, status }: { weekId: string; status: 'previ
           📣 Envoyer le menu à la famille
         </button>
       )}
-      <button type="button" disabled={pending} className={`${primary} py-3.5 text-[16px]`} onClick={() => start(() => lockWeekAction(weekId))}>
+      <button
+        type="button"
+        disabled={pending}
+        className={`${primary} py-3.5 text-[16px]`}
+        onClick={() => (pendingCount > 0 ? setConfirmLock(true) : start(() => lockWeekAction(weekId)))}
+      >
         {pending ? '…' : '✅ Valider la semaine'}
       </button>
+      <BottomSheet
+        open={confirmLock}
+        onClose={() => setConfirmLock(false)}
+        title={`Il reste ${pendingCount} proposition${pendingCount > 1 ? 's' : ''} en attente`}
+      >
+        <p className="mb-4 text-[15px]">On garde les plats prévus ?</p>
+        <div className="flex flex-col gap-2">
+          <button
+            type="button"
+            disabled={pending}
+            className={`${primary} py-3`}
+            onClick={() =>
+              start(async () => {
+                await lockWeekAction(weekId);
+                setConfirmLock(false);
+              })
+            }
+          >
+            Garder les plats prévus et valider
+          </button>
+          <button
+            type="button"
+            className={`${secondary} py-3`}
+            onClick={() => {
+              setConfirmLock(false);
+              document.getElementById('a-decider')?.scrollIntoView({ behavior: 'smooth' });
+            }}
+          >
+            Voir les propositions
+          </button>
+        </div>
+      </BottomSheet>
       <button
         type="button"
         disabled={pending}
