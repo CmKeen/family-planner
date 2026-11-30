@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planWeek, suggestAlternativeFallback, validatePlan, type CatalogDish, type PlanInput } from './planner';
+import { pinsFor, planWeek, suggestAlternativeFallback, validatePlan, type CatalogDish, type PlanGuidance, type PlanInput } from './planner';
 import { buildSlots } from './slots';
 import { DEFAULT_SETTINGS } from './settings';
 import type { KosherCategory, Opinion } from './types';
@@ -210,5 +210,69 @@ describe('suggestAlternativeFallback', () => {
     expect(alt).not.toBeNull();
     expect(alt).not.toBe(current);
     expect(inp.catalog.find((c) => c.id === alt)!.tags).toContain('keeps_warm');
+  });
+});
+
+describe('habits with a pinned dish', () => {
+  const withRestes = (habits: PlanGuidance['habits'], restesOver: Partial<CatalogDish> = {}) => {
+    const inp = input();
+    const restes = d('Restes', 'parve', [], 5, { id: 'restes', ...restesOver });
+    inp.catalog.push(restes);
+    inp.guidance = { notes: [], habits };
+    return inp;
+  };
+  const habit = (weekday: PlanGuidance['habits'][number]['weekday'], slot: 'lunch' | 'dinner', pinnedDishId: string | null) => ({
+    weekday,
+    slot,
+    text: '',
+    pinnedDishId,
+  });
+
+  it('pinned dish fills its slot even without the slot tag', () => {
+    const inp = withRestes([habit('fri', 'dinner', 'restes')]);
+    const plan = planWeek(inp);
+    expect(at(plan, '2026-12-11', 'dinner').dishId).toBe('restes');
+    expect(validatePlan(inp, plan)).toEqual({ ok: true });
+  });
+
+  it('pinned dish is not used elsewhere', () => {
+    const everyoneLoves = Object.fromEntries(MEMBERS.map((m) => [m, 'love' as Opinion]));
+    const inp = withRestes([habit('sun', 'dinner', 'restes')], { opinions: everyoneLoves });
+    const plan = planWeek(inp);
+    expect(plan.filter((p) => p.dishId === 'restes').map((p) => `${p.date}|${p.slot}`)).toEqual(['2026-12-13|dinner']);
+  });
+
+  it('pin to a dish missing from the catalogue is ignored', () => {
+    const inp = withRestes([habit('sun', 'dinner', 'gone')]);
+    const plan = planWeek(inp);
+    expect(at(plan, '2026-12-13', 'dinner').dishId).toBeTruthy();
+    expect(pinsFor(inp.slots, inp.guidance!.habits, inp.catalog).size).toBe(0);
+    expect(validatePlan(inp, plan)).toEqual({ ok: true });
+  });
+
+  it('same dish may be pinned on two slots', () => {
+    const inp = withRestes([habit('wed', 'dinner', 'restes'), habit('sun', 'dinner', 'restes')]);
+    const plan = planWeek(inp);
+    expect(at(plan, '2026-12-09', 'dinner').dishId).toBe('restes');
+    expect(at(plan, '2026-12-13', 'dinner').dishId).toBe('restes');
+    expect(validatePlan(inp, plan)).toEqual({ ok: true });
+  });
+
+  it('validatePlan rejects a plan that ignores a pin', () => {
+    const inp = withRestes([habit('sun', 'dinner', 'restes')]);
+    const base = planWeek(inp);
+    const used = new Set(base.map((p) => p.dishId));
+    const free = inp.catalog.find((c) => c.status === 'classic' && c.tags.length === 0 && !used.has(c.id) && c.id !== 'restes')!;
+    const plan = base.map((p) => (p.date === '2026-12-13' && p.slot === 'dinner' ? { ...p, dishId: free.id } : p));
+    const r = validatePlan(inp, plan);
+    expect(r.ok).toBe(false);
+    expect(r.ok ? [] : r.errors.join(' ')).toContain('imposé');
+  });
+
+  it('validatePlan accepts a pinned dish that fails tag fit', () => {
+    const inp = withRestes([habit('sat', 'lunch', 'restes')]);
+    const plan = planWeek(inp);
+    expect(at(plan, '2026-12-12', 'lunch').dishId).toBe('restes');
+    expect(validatePlan(inp, plan)).toEqual({ ok: true });
   });
 });

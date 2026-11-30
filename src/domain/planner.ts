@@ -2,7 +2,7 @@ import { mealCompatible } from './kosher';
 import type { Settings } from './settings';
 import type { PlannedSlot } from './slots';
 import { addDays } from './time';
-import type { KosherCategory, Opinion, Slot, SlotKind } from './types';
+import type { KosherCategory, Opinion, Slot, SlotKind, Weekday } from './types';
 
 export interface CatalogDish {
   id: string;
@@ -15,11 +15,18 @@ export interface CatalogDish {
   lastEatenOn: string | null;
 }
 
+/** What the family asked for: free-text notes (parents = instructions, kids = wishes) and standing habits. */
+export interface PlanGuidance {
+  notes: { author: string; role: 'boss' | 'member'; text: string }[];
+  habits: { weekday: Weekday; slot: Slot; text: string; pinnedDishId: string | null }[];
+}
+
 export interface PlanInput {
   slots: PlannedSlot[];
   catalog: CatalogDish[];
   settings: Settings;
   seed: number;
+  guidance?: PlanGuidance;
 }
 
 export interface PlanAssignment {
@@ -65,6 +72,21 @@ export function fitsSlot(dish: CatalogDish, slot: PlannedSlot): boolean {
     case 'normal':
       return true;
   }
+}
+
+/**
+ * The dishes habits pin to this week's slots ("date|slot" -> dishId). A pin is dropped when its dish isn't
+ * in the catalogue (archived, waiting for review) or isn't kosher-compatible with the slot.
+ */
+export function pinsFor(slots: PlannedSlot[], habits: PlanGuidance['habits'], catalog: CatalogDish[]): Map<string, string> {
+  const byId = new Map(catalog.map((c) => [c.id, c]));
+  const pins = new Map<string, string>();
+  for (const slot of slots) {
+    const habit = habits.find((h) => h.weekday === slot.weekday && h.slot === slot.slot && h.pinnedDishId);
+    const dish = habit?.pinnedDishId ? byId.get(habit.pinnedDishId) : undefined;
+    if (dish && mealCompatible(dish.kosherCategory, slot.kind)) pins.set(key(slot), dish.id);
+  }
+  return pins;
 }
 
 function recentlyEaten(dish: CatalogDish, date: string, settings: Settings): boolean {
@@ -138,9 +160,21 @@ export function planWeek(input: PlanInput): PlanAssignment[] {
     });
   };
 
-  const classics = catalog.filter((c) => c.status === 'classic');
-  const discoveries = catalog.filter((c) => c.status === 'discovery');
-  const ordered = [...slots].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+  // 0. Habits' pinned dishes go first, and are kept for their own slots only.
+  const pins = pinsFor(slots, input.guidance?.habits ?? [], catalog);
+  const pinnedIds = new Set(pins.values());
+  const byId = new Map(catalog.map((c) => [c.id, c]));
+  for (const slot of slots) {
+    const pinned = pins.get(key(slot));
+    if (pinned) assign(slot, byId.get(pinned)!);
+  }
+
+  const free = catalog.filter((c) => !pinnedIds.has(c.id));
+  const classics = free.filter((c) => c.status === 'classic');
+  const discoveries = free.filter((c) => c.status === 'discovery');
+  const ordered = [...slots]
+    .filter((s) => !pins.has(key(s)))
+    .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 
   // 1. Constrained slots first, classics only (discoveries never fit them).
   let shabbatDish: CatalogDish | null = null;
@@ -191,6 +225,8 @@ export function validatePlan(input: PlanInput, plan: PlanAssignment[]): { ok: tr
     if (planned.has(key(p))) errors.push(`Repas en double le ${p.date} (${p.slot})`);
     else planned.set(key(p), p);
   }
+  const pins = pinsFor(input.slots, input.guidance?.habits ?? [], input.catalog);
+  const pinnedIds = new Set(pins.values());
   const usedIds = new Set(plan.map((p) => p.dishId).filter((x): x is string => !!x));
   const seen = new Set<string>();
   let discoveryCount = 0;
@@ -206,9 +242,14 @@ export function validatePlan(input: PlanInput, plan: PlanAssignment[]): { ok: tr
       errors.push(`Repas manquant le ${where}`);
       continue;
     }
+    const pinned = pins.get(key(slot));
+    if (pinned) {
+      if (p.dishId !== pinned) errors.push(`Plat imposé par une habitude non respecté le ${where}`);
+      continue;
+    }
     if (p.dishId === null) {
       // Empty is only acceptable when no unused dish could fill the slot.
-      const possible = input.catalog.some((c) => fitsSlot(c, slot) && !usedIds.has(c.id));
+      const possible = input.catalog.some((c) => fitsSlot(c, slot) && !usedIds.has(c.id) && !pinnedIds.has(c.id));
       if (possible) errors.push(`Repas laissé vide alors qu'un plat convient le ${where}`);
       continue;
     }
@@ -217,6 +258,7 @@ export function validatePlan(input: PlanInput, plan: PlanAssignment[]): { ok: tr
       errors.push(`Plat inconnu le ${where} : ${p.dishId}`);
       continue;
     }
+    if (pinnedIds.has(dish.id)) errors.push(`« ${dish.name} » est réservé au repas de son habitude`);
     if (seen.has(dish.id)) errors.push(`« ${dish.name} » apparaît deux fois`);
     seen.add(dish.id);
     if (!fitsSlot(dish, slot)) errors.push(`« ${dish.name} » ne convient pas le ${where}`);
