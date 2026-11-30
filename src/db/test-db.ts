@@ -7,6 +7,9 @@ import type { Db } from './client';
 import * as schema from './schema';
 
 const TABLES = [
+  'activity_events',
+  'habits',
+  'week_notes',
   'notification_log',
   'push_subscriptions',
   'discovery_feedback',

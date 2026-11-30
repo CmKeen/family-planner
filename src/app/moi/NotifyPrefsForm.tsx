@@ -10,6 +10,7 @@ const LABELS: { key: keyof NotifyPrefs; label: string; bossOnly?: boolean }[] = 
   { key: 'tonight', label: '« Ce soir : … »' },
   { key: 'discovery', label: '« On garde cette découverte ? »' },
   { key: 'boss', label: 'Décisions à prendre (parents)', bossOnly: true },
+  { key: 'menuChanges', label: 'Changements du menu' },
 ];
 
 export function NotifyPrefsForm({ prefs, isBoss }: { prefs: NotifyPrefs; isBoss: boolean }) {

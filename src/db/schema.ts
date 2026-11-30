@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  index,
   check,
   date,
   integer,
@@ -25,6 +26,7 @@ export const slotEnum = pgEnum('slot', ['lunch', 'dinner']);
 export const slotKindEnum = pgEnum('slot_kind', ['normal', 'quick', 'shabbat', 'keeps_warm', 'simple']);
 export const voteEnum = pgEnum('vote_value', ['up', 'down']);
 export const commentKindEnum = pgEnum('comment_kind', ['comment', 'suggestion']);
+export const activityKindEnum = pgEnum('activity_kind', ['vote', 'comment', 'suggestion', 'absence', 'dish_changed', 'menu_redone']);
 
 export type NotifyPrefs = {
   menuReady: boolean;
@@ -32,6 +34,7 @@ export type NotifyPrefs = {
   tonight: boolean;
   discovery: boolean;
   boss: boolean;
+  menuChanges: boolean;
 };
 export const DEFAULT_NOTIFY_PREFS: NotifyPrefs = {
   menuReady: true,
@@ -39,6 +42,7 @@ export const DEFAULT_NOTIFY_PREFS: NotifyPrefs = {
   tonight: true,
   discovery: true,
   boss: true,
+  menuChanges: true,
 };
 
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -186,8 +190,51 @@ export const settings = pgTable(
   (t) => [check('settings_singleton', sql`${t.id} = 1`)],
 );
 
+/** "Pour le prochain menu": notes from anyone, read by the AI, attached to a week once a draft uses them. */
+export const weekNotes = pgTable('week_notes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  authorId: uuid('author_id').notNull().references(() => members.id, { onDelete: 'cascade' }),
+  text: text('text').notNull(),
+  createdAt: createdAt(),
+  weekId: uuid('week_id').references(() => weeks.id, { onDelete: 'cascade' }),
+});
+
+/** "Nos habitudes": a standing instruction (and optional pinned dish) for one weekday slot. */
+export const habits = pgTable(
+  'habits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    weekday: text('weekday').notNull(),
+    slot: slotEnum('slot').notNull(),
+    text: text('text').notNull().default(''),
+    pinnedDishId: uuid('pinned_dish_id').references(() => dishes.id, { onDelete: 'set null' }),
+    createdBy: uuid('created_by').references(() => members.id, { onDelete: 'set null' }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('habits_weekday_slot_uq').on(t.weekday, t.slot)],
+);
+
+/** Everything members do that others should hear about, sent later as one summary per burst. */
+export const activityEvents = pgTable(
+  'activity_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    actorId: uuid('actor_id').notNull().references(() => members.id, { onDelete: 'cascade' }),
+    kind: activityKindEnum('kind').notNull(),
+    weekId: uuid('week_id').references(() => weeks.id, { onDelete: 'cascade' }),
+    mealId: uuid('meal_id').references(() => meals.id, { onDelete: 'set null' }),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: createdAt(),
+    summarizedAt: timestamp('summarized_at', { withTimezone: true }),
+  },
+  (t) => [index('activity_events_pending_idx').on(t.summarizedAt, t.actorId)],
+);
+
 export type Member = typeof members.$inferSelect;
 export type Dish = typeof dishes.$inferSelect;
 export type NewDish = typeof dishes.$inferInsert;
 export type Week = typeof weeks.$inferSelect;
 export type Meal = typeof meals.$inferSelect;
+export type WeekNote = typeof weekNotes.$inferSelect;
+export type Habit = typeof habits.$inferSelect;
+export type ActivityEvent = typeof activityEvents.$inferSelect;

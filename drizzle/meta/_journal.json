@@ -15,6 +15,13 @@
       "when": 1795884452636,
       "tag": "0001_curved_thanos",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796035388186,
+      "tag": "0002_bored_whistler",
+      "breakpoints": true
     }
   ]
 }
