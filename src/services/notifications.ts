@@ -1,10 +1,16 @@
 import { eq } from 'drizzle-orm';
 import type { Db } from '@/db/client';
-import { members, weeks } from '@/db/schema';
+import { members, notificationLog, weeks } from '@/db/schema';
 import { formatDeadline } from '@/domain/format';
 import { notify, webPushSender, type Sender } from './push';
 
 export { formatDeadline } from '@/domain/format';
+
+/** Atomically claims a one-time action. Only the first caller gets true. */
+export async function claim(db: Db, key: string): Promise<boolean> {
+  const rows = await db.insert(notificationLog).values({ key }).onConflictDoNothing().returning();
+  return rows.length > 0;
+}
 
 async function memberIds(db: Db, role?: 'boss'): Promise<string[]> {
   const rows = role ? await db.select().from(members).where(eq(members.role, role)) : await db.select().from(members);

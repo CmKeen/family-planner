@@ -25,6 +25,7 @@ import type { Slot } from '@/domain/types';
 import { addDishesByName, loadCatalog } from './catalogue';
 import { getSettings } from './settings';
 import { addNote, consumePendingNotes, loadGuidance } from './guidance';
+import { recordActivity } from './activity';
 
 export class WeekLockedError extends Error {
   constructor() {
@@ -129,7 +130,9 @@ export async function regenerateWeek(
     await db.update(weekNotes).set({ weekId }).where(eq(weekNotes.id, note.id));
   }
   await db.delete(meals).where(eq(meals.weekId, weekId));
-  return createDraft(db, ai, w.startDate, now);
+  const week = await createDraft(db, ai, w.startDate, now);
+  if (extra?.authorId) await recordActivity(db, { actorId: extra.authorId, kind: 'menu_redone', weekId });
+  return week;
 }
 
 export async function releaseWeek(db: Db, weekId: string, now: Date = new Date()): Promise<boolean> {
@@ -154,9 +157,10 @@ async function weekOfMeal(db: Db, mealId: string): Promise<{ meal: Meal; week: W
 }
 
 /** Reactions are closed once the week is locked or its deadline has passed. */
-async function assertNotLocked(db: Db, mealId: string, now: Date) {
+async function assertNotLocked(db: Db, mealId: string, now: Date): Promise<Week> {
   const { week } = await weekOfMeal(db, mealId);
   if (week.status === 'locked' || now >= week.deadlineAt) throw new WeekLockedError();
+  return week;
 }
 
 export async function vote(
@@ -166,16 +170,17 @@ export async function vote(
   value: 'up' | 'down' | null,
   now: Date = new Date(),
 ): Promise<void> {
-  await assertNotLocked(db, mealId, now);
+  const week = await assertNotLocked(db, mealId, now);
   if (value === null) {
     await db.delete(votes).where(and(eq(votes.mealId, mealId), eq(votes.memberId, memberId)));
-    return;
+  } else {
+    const updatedAt = new Date();
+    await db
+      .insert(votes)
+      .values({ mealId, memberId, value, updatedAt })
+      .onConflictDoUpdate({ target: [votes.mealId, votes.memberId], set: { value, updatedAt } });
   }
-  const updatedAt = new Date();
-  await db
-    .insert(votes)
-    .values({ mealId, memberId, value, updatedAt })
-    .onConflictDoUpdate({ target: [votes.mealId, votes.memberId], set: { value, updatedAt } });
+  await recordActivity(db, { actorId: memberId, kind: 'vote', weekId: week.id, mealId, payload: { value }, at: now });
 }
 
 export async function addComment(
@@ -186,10 +191,11 @@ export async function addComment(
   text: string,
   now: Date = new Date(),
 ): Promise<void> {
-  await assertNotLocked(db, mealId, now);
+  const week = await assertNotLocked(db, mealId, now);
   const clean = text.trim().slice(0, 500);
   if (!clean) return;
   await db.insert(comments).values({ mealId, memberId, kind, text: clean });
+  await recordActivity(db, { actorId: memberId, kind, weekId: week.id, mealId, payload: { text: clean }, at: now });
 }
 
 /** Declares an absence; returns the ids of planned meals it affects (to refresh their alternatives). */
@@ -204,6 +210,7 @@ export async function declareAbsence(
     .insert(absences)
     .values({ memberId, date, slot, note: note?.trim() || null })
     .onConflictDoUpdate({ target: [absences.memberId, absences.date, absences.slot], set: { note: note?.trim() || null } });
+  await recordActivity(db, { actorId: memberId, kind: 'absence', payload: { date, slot } });
   return affectedMealIds(db, date, slot);
 }
 
@@ -370,9 +377,18 @@ export async function refreshAlternative(
 // ---------------------------------------------------------------------------
 // Boss decisions
 
-export async function acceptAlternative(db: Db, mealId: string): Promise<void> {
-  const { meal } = await weekOfMeal(db, mealId);
+export async function acceptAlternative(db: Db, mealId: string, actorId?: string): Promise<void> {
+  const { meal, week } = await weekOfMeal(db, mealId);
   if (!meal.alternativeDishId && !meal.alternativeReason?.startsWith(NOBODY_HOME)) return;
+  if (actorId) {
+    await recordActivity(db, {
+      actorId,
+      kind: 'dish_changed',
+      weekId: week.id,
+      mealId,
+      payload: { date: meal.date, slot: meal.slot, fromDishId: meal.dishId, toDishId: meal.alternativeDishId },
+    });
+  }
   await db
     .update(meals)
     .set({
@@ -389,7 +405,14 @@ export async function dismissAlternative(db: Db, mealId: string): Promise<void> 
   await db.update(meals).set({ alternativeDishId: null, alternativeReason: null }).where(eq(meals.id, mealId));
 }
 
-export async function setMealDish(db: Db, mealId: string, dishId: string | null): Promise<void> {
+/** A parent puts a dish (or no meal) on a meal by hand. Returns the dish it replaced, for "Annuler". */
+export async function setMealDish(
+  db: Db,
+  mealId: string,
+  dishId: string | null,
+  actorId?: string,
+): Promise<{ previousDishId: string | null }> {
+  const { meal, week } = await weekOfMeal(db, mealId);
   await db
     .update(meals)
     .set({
@@ -400,6 +423,16 @@ export async function setMealDish(db: Db, mealId: string, dishId: string | null)
       changedAt: new Date(),
     })
     .where(eq(meals.id, mealId));
+  if (actorId && meal.dishId !== dishId) {
+    await recordActivity(db, {
+      actorId,
+      kind: 'dish_changed',
+      weekId: week.id,
+      mealId,
+      payload: { date: meal.date, slot: meal.slot, fromDishId: meal.dishId, toDishId: dishId },
+    });
+  }
+  return { previousDishId: meal.dishId };
 }
 
 export async function lockWeek(db: Db, weekId: string, bossId: string | null): Promise<boolean> {

@@ -45,7 +45,7 @@ export function ChangeDish({
       aria-label="Changer le plat"
       disabled={pending}
       value={currentId ?? ''}
-      onChange={(e) => start(() => setMealDishAction(mealId, e.target.value || null))}
+      onChange={(e) => start(async () => { await setMealDishAction(mealId, e.target.value || null); })}
       className="max-w-[46%] truncate rounded-xl border border-ink/10 bg-cream px-2 py-1.5 text-[13px] font-semibold"
     >
       <option value="">— Pas de repas —</option>

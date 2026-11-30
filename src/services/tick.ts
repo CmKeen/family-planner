@@ -4,7 +4,8 @@ import { absences, dishes, meals, members, notificationLog, votes, weeks } from 
 import type { Ai } from '@/ai';
 import { addDays, brusselsTime, nextWeekStart, occurrenceInWeek, utcToBrusselsDate } from '@/domain/time';
 import { log } from '@/lib/log';
-import { notifyBosses, notifyMenuReady, notifyWeekLocked } from './notifications';
+import { claim, notifyBosses, notifyMenuReady, notifyWeekLocked } from './notifications';
+import { sendActivitySummaries } from './activity';
 import { notify, type Sender } from './push';
 import { getSettings } from './settings';
 import { autoLock, createDraft, remainingForMembers } from './week';
@@ -17,11 +18,6 @@ const REMINDER_BEFORE = 3 * HOUR;
 const TONIGHT_WINDOW = 3 * HOUR;
 const DISCOVERY_LOOKBACK_DAYS = 3;
 
-/** Atomically claims a one-time action. Only the first caller gets true. */
-async function claim(db: Db, key: string): Promise<boolean> {
-  const rows = await db.insert(notificationLog).values({ key }).onConflictDoNothing().returning();
-  return rows.length > 0;
-}
 
 function minutesOf(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
@@ -211,6 +207,11 @@ export async function runTick(db: Db, deps: { ai: Ai; sender: Sender }, now: Dat
       );
       actions.push(`discovery:${r.dishes.id}`);
     }
+  });
+
+  // 6. One summary per burst of activity (reactions to the parents, menu changes to the family).
+  await step('summaries', async () => {
+    actions.push(...(await sendActivitySummaries(db, now, deps.sender)));
   });
 
   return actions;

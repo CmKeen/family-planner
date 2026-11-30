@@ -20,8 +20,8 @@ function refreshViews() {
 }
 
 export async function acceptAlternativeAction(mealId: string): Promise<void> {
-  await requireBoss();
-  await acceptAlternative(getDb(), mealId);
+  const me = await requireBoss();
+  await acceptAlternative(getDb(), mealId, me.id);
   refreshViews();
 }
 
@@ -31,10 +31,11 @@ export async function dismissAlternativeAction(mealId: string): Promise<void> {
   refreshViews();
 }
 
-export async function setMealDishAction(mealId: string, dishId: string | null): Promise<void> {
-  await requireBoss();
-  await setMealDish(getDb(), mealId, dishId);
+export async function setMealDishAction(mealId: string, dishId: string | null): Promise<{ previousDishId: string | null }> {
+  const me = await requireBoss();
+  const r = await setMealDish(getDb(), mealId, dishId || null, me.id);
   refreshViews();
+  return r;
 }
 
 export async function lockWeekAction(weekId: string): Promise<void> {

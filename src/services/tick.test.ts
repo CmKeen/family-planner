@@ -7,7 +7,7 @@ import { createAi } from '@/ai';
 import { seedCatalog, seedFamily, type Family } from './fixtures';
 import { saveSubscription, type Sender } from './push';
 import { updateSettings } from './settings';
-import { declareAbsence, lockWeek, vote } from './week';
+import { createDraft, declareAbsence, lockWeek, vote } from './week';
 import { runTick } from './tick';
 
 let db: Db;
@@ -72,10 +72,11 @@ describe('runTick', () => {
     await vote(db, ms[0].id, fam.kid2.id, 'up');
     sent = [];
     await tick('2026-12-06T14:00:00Z');
-    expect(to('kid1')).toHaveLength(0);
-    expect(to('kid2')).toHaveLength(1);
-    expect(to('mum')).toHaveLength(1);
-    expect(to('dad')).toHaveLength(1);
+    const reminders = (who: string) => to(who).filter((s) => s.title.includes('Plus que'));
+    expect(reminders('kid1')).toHaveLength(0);
+    expect(reminders('kid2')).toHaveLength(1);
+    expect(reminders('mum')).toHaveLength(1);
+    expect(reminders('dad')).toHaveLength(1);
   });
 
   it('deadline with autoLock off notifies bosses only', async () => {
@@ -192,5 +193,17 @@ describe('catalogueShortfall', () => {
     expect(await catalogueShortfall(db, '2026-12-07')).toBe(0);
     await db.delete(dishes);
     expect(await catalogueShortfall(db, '2026-12-07')).toBe(10);
+  });
+});
+
+describe('activity summaries in the tick', () => {
+  it('two ticks send one summary', async () => {
+    const week = await createDraft(db, ai, '2026-12-07', new Date('2026-12-04T17:00:00Z'));
+    const [m] = await db.select().from(meals).where(eq(meals.weekId, week.id));
+    await vote(db, m.id, fam.kid1.id, 'down');
+    sent = [];
+    const at = new Date(Date.now() + 16 * 60_000).toISOString();
+    await Promise.all([tick(at), tick(at)]);
+    expect(to('mum').filter((s) => s.title === 'Léo a donné son avis')).toHaveLength(1);
   });
 });
