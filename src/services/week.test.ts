@@ -19,6 +19,7 @@ import {
   createDraft,
   dismissAlternative,
   getActiveWeekId,
+  getWeekTabs,
   declareAbsence,
   getToday,
   getWeekView,
@@ -379,5 +380,25 @@ describe('notes and habits in drafting', () => {
     await saveHabit(db, { weekday: 'sun', slot: 'dinner', text: '', pinnedDishId: restes.id }, fam.mum.id);
     const week = await createDraft(db, ai, WEEK, NOW);
     expect((await mealAt(week.id, '2026-12-13', 'dinner')).dishId).toBe(restes.id);
+  });
+});
+
+describe('getWeekTabs', () => {
+  it('getWeekTabs returns both weeks during the weekend overlap', async () => {
+    const current = await createDraft(db, ai, WEEK, NOW);
+    await lockWeek(db, current.id, fam.mum.id);
+    const next = await createDraft(db, ai, '2026-12-14', new Date('2026-12-11T17:00:00Z'));
+    const saturday = new Date('2026-12-12T10:00:00Z');
+    expect(await getWeekTabs(db, saturday, fam.kid1)).toEqual({ current: current.id, next: next.id, defaultId: next.id });
+  });
+
+  it('a kid does not see next week while it is a preview', async () => {
+    const current = await createDraft(db, ai, WEEK, NOW);
+    await lockWeek(db, current.id, fam.mum.id);
+    await updateSettings(db, { bossPreview: true });
+    const next = await createDraft(db, ai, '2026-12-14', new Date('2026-12-11T17:00:00Z'));
+    const saturday = new Date('2026-12-12T10:00:00Z');
+    expect(await getWeekTabs(db, saturday, fam.kid1)).toEqual({ current: current.id, next: null, defaultId: current.id });
+    expect((await getWeekTabs(db, saturday, fam.dad)).next).toBe(next.id);
   });
 });

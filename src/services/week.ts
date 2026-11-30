@@ -668,6 +668,24 @@ export async function getActiveWeekId(db: Db, now: Date, viewer: Member): Promis
   return current?.id ?? null;
 }
 
+/** The week we're in and the following one, when the viewer may see them, plus which to show first. */
+export async function getWeekTabs(
+  db: Db,
+  now: Date,
+  viewer: Member,
+): Promise<{ current: string | null; next: string | null; defaultId: string | null }> {
+  const today = utcToBrusselsDate(now);
+  const visible: Week['status'][] = viewer.role === 'boss' ? ['preview', 'open', 'locked'] : ['open', 'locked'];
+  const rows = await db
+    .select()
+    .from(weeks)
+    .where(and(inArray(weeks.status, visible), gte(weeks.startDate, addDays(today, -6)), lte(weeks.startDate, addDays(today, 7))));
+  const current = rows.find((w) => w.startDate <= today) ?? null;
+  const next = rows.find((w) => w.startDate > today) ?? null;
+  const defaultId = await getActiveWeekId(db, now, viewer);
+  return { current: current?.id ?? null, next: next?.id ?? null, defaultId: defaultId ?? current?.id ?? next?.id ?? null };
+}
+
 /** Meals waiting for a boss decision (a proposed alternative), from today on, in any week. */
 export async function getPendingDecisions(db: Db, now: Date): Promise<{ mealId: string; weekId: string }[]> {
   const today = utcToBrusselsDate(now);

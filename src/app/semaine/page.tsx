@@ -8,16 +8,33 @@ import { ReactionBar } from '@/components/ui/ReactionBar';
 import { remainingToReview } from '@/domain/progress';
 import { formatCountdown, formatDeadline, formatShortDate, SLOT_FR } from '@/domain/format';
 import { getCurrentMember } from '@/services/identity';
-import { getActiveWeekId, getWeekView, type WeekView } from '@/services/week';
+import { getWeekTabs, getWeekView, type WeekView } from '@/services/week';
 import { listPendingNotes } from '@/services/guidance';
 import { GenerateDraftButton } from '../chef/GenerateDraftButton';
 import { NotesCard } from './NotesCard';
 
-export default function WeekPage() {
+export default function WeekPage({ searchParams }: PageProps<'/semaine'>) {
   return (
     <Suspense fallback={<ScreenSkeleton />}>
-      <Week />
+      <Week searchParams={searchParams} />
     </Suspense>
+  );
+}
+
+function WeekSwitch({ active }: { active: 'cette' | 'prochaine' }) {
+  const tab = (key: 'cette' | 'prochaine', label: string) => (
+    <Link
+      href={`/semaine?semaine=${key}`}
+      className={`flex-1 rounded-xl py-2 text-center ${active === key ? 'bg-white shadow-sm' : 'text-ink-soft'}`}
+    >
+      {label}
+    </Link>
+  );
+  return (
+    <div className="mb-4 flex rounded-2xl bg-cream-deep p-1 text-[14px] font-bold">
+      {tab('cette', 'Cette semaine')}
+      {tab('prochaine', 'Semaine prochaine')}
+    </div>
   );
 }
 
@@ -63,12 +80,17 @@ function StatusBanner({ view, now, meId }: { view: WeekView; now: Date; meId: st
   );
 }
 
-async function Week() {
+async function Week({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await getCurrentMember();
   if (!me) return <NoIdentity />;
   const db = getDb();
   const now = new Date();
-  const weekId = await getActiveWeekId(db, now, me);
+  const tabs = await getWeekTabs(db, now, me);
+  const wanted = (await searchParams).semaine;
+  const weekId =
+    (wanted === 'cette' ? tabs.current : wanted === 'prochaine' ? tabs.next : null) ?? tabs.defaultId;
+  const switcher =
+    tabs.current && tabs.next ? <WeekSwitch active={weekId === tabs.current ? 'cette' : 'prochaine'} /> : null;
   const isBoss = me.role === 'boss';
   const notesCard = (
     <NotesCard
@@ -95,6 +117,7 @@ async function Week() {
 
   return (
     <Screen title="La semaine" subtitle={`du ${formatShortDate(view.week.startDate)}`} isBoss={isBoss}>
+      {switcher}
       <StatusBanner view={view} now={now} meId={me.id} />
       <div className="flex flex-col gap-4">
         {view.meals.map(({ meal, dish, votes, comments, absent, changedSinceViewerVoted }) => {
