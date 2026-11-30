@@ -4,15 +4,16 @@ import { formatDeadline } from '@/domain/format';
 /** The big "Vote" bar, always within thumb reach (mockup option 1). */
 export function VoteBar({
   deadlineAt,
-  hasReacted,
+  remaining,
   href,
   title = 'Semaine prochaine',
 }: {
   deadlineAt: Date;
-  hasReacted: boolean;
+  remaining: number;
   href: string;
   title?: string;
 }) {
+  const done = remaining === 0;
   return (
     <Link
       href={href}
@@ -20,7 +21,7 @@ export function VoteBar({
     >
       <div className="min-w-0">
         <div className="font-display flex items-center gap-2 text-[17px] font-semibold">
-          {!hasReacted && (
+          {!done && (
             <span data-pulse className="relative flex h-2.5 w-2.5">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#FF5A3C] opacity-60" />
               <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-[#FF5A3C]" />
@@ -29,11 +30,11 @@ export function VoteBar({
           {title}
         </div>
         <div className="text-[13px] text-ink-soft">
-          {hasReacted ? 'Merci pour ton avis !' : `Ton avis avant ${formatDeadline(deadlineAt)}`}
+          {done ? 'Tout est bon ✅' : `Encore ${remaining} repas à voir · avant ${formatDeadline(deadlineAt)}`}
         </div>
       </div>
       <span className="shrink-0 rounded-[14px] bg-terracotta px-4 py-2.5 text-[15px] font-extrabold text-white">
-        {hasReacted ? 'Revoir' : 'Voter'}
+        {done ? 'Revoir' : 'Voter'}
       </span>
     </Link>
   );

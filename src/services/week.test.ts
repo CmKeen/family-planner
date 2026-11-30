@@ -228,13 +228,16 @@ describe('views', () => {
     expect(today.tomorrow?.slot).toBe('dinner');
   });
 
-  it('getToday exposes the open voting week and whether the viewer reacted', async () => {
+  it('getToday votingWeek.remaining drops to 0 once every meal is voted or absent', async () => {
     const week = await createDraft(db, ai, WEEK, NOW);
     const t1 = await getToday(db, NOW, fam.kid1);
-    expect(t1.votingWeek).toMatchObject({ weekId: week.id, viewerHasReacted: false });
-    const m = await mealAt(week.id, '2026-12-07', 'dinner');
-    await vote(db, m.id, fam.kid1.id, 'up');
-    expect((await getToday(db, NOW, fam.kid1)).votingWeek?.viewerHasReacted).toBe(true);
+    const all = await mealsOf(week.id);
+    expect(t1.votingWeek).toMatchObject({ weekId: week.id, remaining: all.filter((m) => m.dishId).length });
+    const last = all[all.length - 1];
+    for (const m of all) if (m.id !== last.id) await vote(db, m.id, fam.kid1.id, 'up');
+    expect((await getToday(db, NOW, fam.kid1)).votingWeek?.remaining).toBe(1);
+    await declareAbsence(db, fam.kid1.id, last.date, last.slot);
+    expect((await getToday(db, NOW, fam.kid1)).votingWeek?.remaining).toBe(0);
   });
 
   it('preview week is hidden from kids but visible to bosses', async () => {

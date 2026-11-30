@@ -28,14 +28,15 @@ describe('ui', () => {
     expect(container.querySelector('img')?.getAttribute('src')).toBe('https://img/x.jpg');
   });
 
-  it('VoteBar shows pulsing dot only when not reacted', () => {
+  it('VoteBar pulses while meals are left and says "Tout est bon" when none are', () => {
     const deadline = new Date('2026-12-06T17:00:00Z');
-    const { container, rerender } = render(<VoteBar deadlineAt={deadline} hasReacted={false} href="/semaine" />);
+    const { container, rerender } = render(<VoteBar deadlineAt={deadline} remaining={3} href="/semaine" />);
     expect(container.querySelector('[data-pulse]')).not.toBeNull();
-    expect(screen.getByText('Ton avis avant dimanche 18:00')).toBeTruthy();
+    expect(screen.getByText(/Encore 3 repas à voir/)).toBeTruthy();
     expect(screen.getByRole('link').getAttribute('href')).toBe('/semaine');
-    rerender(<VoteBar deadlineAt={deadline} hasReacted href="/semaine" />);
+    rerender(<VoteBar deadlineAt={deadline} remaining={0} href="/semaine" />);
     expect(container.querySelector('[data-pulse]')).toBeNull();
+    expect(screen.getByText('Tout est bon ✅')).toBeTruthy();
   });
 
   it('ReactionBar disabled when week locked', () => {

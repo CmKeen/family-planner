@@ -17,6 +17,7 @@ import {
 import type { Ai } from '@/ai';
 import { fitsSlot, type CatalogDish } from '@/domain/planner';
 import { buildSlots, slotKindFor, type PlannedSlot } from '@/domain/slots';
+import { remainingToReview } from '@/domain/progress';
 import { normalizeForMatch } from '@/domain/text';
 import { addDays, occurrenceInWeek, utcToBrusselsDate, weekdayOf } from '@/domain/time';
 import type { Slot } from '@/domain/types';
@@ -489,6 +490,26 @@ export async function getWeekView(db: Db, weekId: string, viewerId: string): Pro
   };
 }
 
+/** Meals left to review per member, for a week (votes + absences). */
+export async function remainingForMembers(db: Db, weekId: string, memberIds: string[]): Promise<Map<string, number>> {
+  const [week] = await db.select().from(weeks).where(eq(weeks.id, weekId));
+  const weekMeals = await db.select().from(meals).where(eq(meals.weekId, weekId));
+  const mealIds = weekMeals.map((m) => m.id);
+  const [voteRows, absenceRows, memberRows] = await Promise.all([
+    mealIds.length ? db.select().from(votes).where(inArray(votes.mealId, mealIds)) : Promise.resolve([]),
+    week
+      ? db.select().from(absences).where(and(gte(absences.date, week.startDate), lte(absences.date, addDays(week.startDate, 6))))
+      : Promise.resolve([]),
+    db.select().from(members),
+  ]);
+  const facts = weekMeals.map((m) => ({
+    hasDish: !!m.dishId,
+    voterIds: voteRows.filter((v) => v.mealId === m.id).map((v) => v.memberId),
+    absentIds: presence(memberRows, absenceRows, m.date, m.slot).absent.map((a) => a.member.id),
+  }));
+  return new Map(memberIds.map((id) => [id, remainingToReview(facts, id)]));
+}
+
 export interface TodayMeal {
   mealId: string;
   slot: Slot;
@@ -504,7 +525,7 @@ export interface TodayView {
   meals: TodayMeal[];
   weekLocked: boolean;
   tomorrow: { slot: Slot; dish: Dish | null } | null;
-  votingWeek: { weekId: string; status: 'preview' | 'open'; deadlineAt: Date; viewerHasReacted: boolean } | null;
+  votingWeek: { weekId: string; status: 'preview' | 'open'; deadlineAt: Date; remaining: number } | null;
 }
 
 export async function getToday(db: Db, now: Date, viewer: Member): Promise<TodayView> {
@@ -539,19 +560,12 @@ export async function getToday(db: Db, now: Date, viewer: Member): Promise<Today
 
   let votingWeek: TodayView['votingWeek'] = null;
   if (upcoming) {
-    const weekMealIds = (await db.select({ id: meals.id }).from(meals).where(eq(meals.weekId, upcoming.id))).map((m) => m.id);
-    const reacted = weekMealIds.length
-      ? (await db
-          .select({ m: votes.mealId })
-          .from(votes)
-          .where(and(inArray(votes.mealId, weekMealIds), eq(votes.memberId, viewer.id)))
-          .limit(1)).length > 0
-      : false;
+    const remaining = await remainingForMembers(db, upcoming.id, [viewer.id]);
     votingWeek = {
       weekId: upcoming.id,
       status: upcoming.status as 'preview' | 'open',
       deadlineAt: upcoming.deadlineAt,
-      viewerHasReacted: reacted,
+      remaining: remaining.get(viewer.id) ?? 0,
     };
   }
 

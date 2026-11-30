@@ -64,15 +64,18 @@ describe('runTick', () => {
     expect(to('kid1').filter((s) => s.title.includes('Plus que'))).toHaveLength(1);
   });
 
-  it('reminder only to members who have not voted', async () => {
+  it('reminder skips members with nothing left', async () => {
     await tick('2026-12-04T17:00:00Z');
     const [w] = await db.select().from(weeks);
-    const [m] = await db.select().from(meals).where(eq(meals.weekId, w.id));
-    await vote(db, m.id, fam.kid1.id, 'up');
+    const ms = await db.select().from(meals).where(eq(meals.weekId, w.id));
+    for (const m of ms) await vote(db, m.id, fam.kid1.id, 'up');
+    await vote(db, ms[0].id, fam.kid2.id, 'up');
     sent = [];
     await tick('2026-12-06T14:00:00Z');
     expect(to('kid1')).toHaveLength(0);
     expect(to('kid2')).toHaveLength(1);
+    expect(to('mum')).toHaveLength(1);
+    expect(to('dad')).toHaveLength(1);
   });
 
   it('deadline with autoLock off notifies bosses only', async () => {

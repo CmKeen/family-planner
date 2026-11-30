@@ -7,7 +7,7 @@ import { log } from '@/lib/log';
 import { notifyBosses, notifyMenuReady, notifyWeekLocked } from './notifications';
 import { notify, type Sender } from './push';
 import { getSettings } from './settings';
-import { autoLock, createDraft } from './week';
+import { autoLock, createDraft, remainingForMembers } from './week';
 import { loadCatalog } from './catalogue';
 
 
@@ -104,17 +104,15 @@ export async function runTick(db: Db, deps: { ai: Ai; sender: Sender }, now: Dat
     }
   });
 
-  // 2. Reminder a few hours before the deadline, to those who haven't reacted.
+  // 2. Reminder a few hours before the deadline, to those with meals left to review.
   await step('reminder', async () => {
     for (const w of openWeeks) {
       const t = w.deadlineAt.getTime();
       if (now.getTime() < t - REMINDER_BEFORE || now.getTime() >= t) continue;
       if (!(await claim(db, `reminder:${w.id}`))) continue;
-      const mealIds = (await db.select({ id: meals.id }).from(meals).where(eq(meals.weekId, w.id))).map((m) => m.id);
-      const voters = mealIds.length
-        ? new Set((await db.select({ m: votes.memberId }).from(votes).where(inArray(votes.mealId, mealIds))).map((v) => v.m))
-        : new Set<string>();
-      const silent = (await db.select().from(members)).filter((m) => !voters.has(m.id)).map((m) => m.id);
+      const family = await db.select().from(members);
+      const left = await remainingForMembers(db, w.id, family.map((m) => m.id));
+      const silent = family.filter((m) => (left.get(m.id) ?? 0) > 0).map((m) => m.id);
       await notify(
         db,
         silent,

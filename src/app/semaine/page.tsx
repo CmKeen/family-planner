@@ -5,6 +5,7 @@ import { NoIdentity, Screen, ScreenSkeleton } from '@/components/Screen';
 import { Badge, kindBadge } from '@/components/ui/Badge';
 import { DishPhoto } from '@/components/ui/DishPhoto';
 import { ReactionBar } from '@/components/ui/ReactionBar';
+import { remainingToReview } from '@/domain/progress';
 import { formatCountdown, formatDeadline, formatShortDate, SLOT_FR } from '@/domain/format';
 import { getCurrentMember } from '@/services/identity';
 import { getActiveWeekId, getWeekView, type WeekView } from '@/services/week';
@@ -18,7 +19,7 @@ export default function WeekPage() {
   );
 }
 
-function StatusBanner({ view, now }: { view: WeekView; now: Date }) {
+function StatusBanner({ view, now, meId }: { view: WeekView; now: Date; meId: string }) {
   const { week } = view;
   if (week.status === 'locked') {
     return (
@@ -36,11 +37,24 @@ function StatusBanner({ view, now }: { view: WeekView; now: Date }) {
       </div>
     );
   }
+  const remaining = remainingToReview(
+    view.meals.map((m) => ({ hasDish: !!m.dish, voterIds: m.votes.map((v) => v.memberId), absentIds: m.absent.map((a) => a.memberId) })),
+    meId,
+  );
+  if (remaining === 0) {
+    return (
+      <div className="mb-4 rounded-[20px] bg-[#3E6B48] px-4 py-3 text-white">
+        <b>Tout est bon ✅</b>
+        <div className="text-[13px] opacity-90">Tu peux encore changer d’avis jusqu’à {formatDeadline(week.deadlineAt)}</div>
+      </div>
+    );
+  }
   return (
     <div className="mb-4 flex items-center justify-between rounded-[20px] bg-terracotta px-4 py-3 text-white">
       <div>
         <b>Donne ton avis</b>
         <div className="text-[13px] opacity-90">Avant {formatDeadline(week.deadlineAt)}</div>
+        <div className="text-[13px] opacity-90">Encore {remaining} repas à voir</div>
       </div>
       <div className="font-display text-2xl font-bold">{formatCountdown(week.deadlineAt, now)}</div>
     </div>
@@ -71,7 +85,7 @@ async function Week() {
 
   return (
     <Screen title="La semaine" subtitle={`du ${formatShortDate(view.week.startDate)}`} isBoss={isBoss}>
-      <StatusBanner view={view} now={now} />
+      <StatusBanner view={view} now={now} meId={me.id} />
       <div className="flex flex-col gap-4">
         {view.meals.map(({ meal, dish, votes, comments, absent, changedSinceViewerVoted }) => {
           const showDay = meal.date !== lastDate;

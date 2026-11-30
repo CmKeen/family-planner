@@ -117,7 +117,7 @@ async function Today() {
         {today.votingWeek && (
           <VoteBar
             deadlineAt={today.votingWeek.deadlineAt}
-            hasReacted={today.votingWeek.viewerHasReacted}
+            remaining={today.votingWeek.remaining}
             href={today.votingWeek.status === 'preview' ? '/chef' : '/semaine'}
             title={today.votingWeek.status === 'preview' ? 'Brouillon à relire' : 'Semaine prochaine'}
           />
