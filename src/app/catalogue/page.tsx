@@ -2,9 +2,11 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import { asc, eq, ne } from 'drizzle-orm';
 import { getDb } from '@/db/client';
-import { dishes, dishOpinions } from '@/db/schema';
+import { dishes, dishOpinions, members } from '@/db/schema';
 import { Card, NoIdentity, Screen, ScreenSkeleton } from '@/components/Screen';
 import { DishPhoto } from '@/components/ui/DishPhoto';
+import { formatShortDate } from '@/domain/format';
+import { getDiscoveryStates } from '@/services/catalogue';
 import { getCurrentMember } from '@/services/identity';
 import { AddDishes, BossDishTools, OpinionButtons, SuggestDiscoveries } from './CatalogueControls';
 
@@ -24,9 +26,11 @@ async function Catalogue({ searchParams }: { searchParams: Promise<Record<string
   const tab = (await searchParams).tab === 'decouvertes' ? 'discovery' : 'classic';
   const db = getDb();
   const isBoss = me.role === 'boss';
-  const [rows, mine] = await Promise.all([
+  const [rows, mine, states, family] = await Promise.all([
     db.select().from(dishes).where(ne(dishes.status, 'archived')).orderBy(asc(dishes.name)),
     db.select().from(dishOpinions).where(eq(dishOpinions.memberId, me.id)),
+    getDiscoveryStates(db),
+    db.select({ id: members.id }).from(members),
   ]);
   const shown = rows.filter((d) => d.status === tab);
   const counts = { classic: rows.filter((d) => d.status === 'classic').length, discovery: rows.filter((d) => d.status === 'discovery').length };
@@ -46,8 +50,19 @@ async function Catalogue({ searchParams }: { searchParams: Promise<Record<string
         </Link>
       </div>
 
+      <p className="mb-4 px-1 text-[13px] text-ink-soft">
+        ❤️ 👍 👎 : dis ce que tu aimes, le menu s’en sert pour choisir. Ce n’est pas un vote sur la semaine.
+      </p>
+
+      {tab === 'discovery' && (
+        <Card className="mb-4 text-[14px] leading-relaxed">
+          Les découvertes, ce sont des plats nouveaux. Le menu en glisse 1 ou 2 par semaine. Après l’avoir mangé, chacun dit
+          s’il faut le garder, et les parents décident s’il devient un classique.
+        </Card>
+      )}
+
       <Card className="mb-5 space-y-3">
-        <AddDishes isBoss={isBoss} />
+        <AddDishes isBoss={isBoss} status={tab} />
         {isBoss && tab === 'discovery' && <SuggestDiscoveries />}
       </Card>
 
@@ -72,6 +87,16 @@ async function Catalogue({ searchParams }: { searchParams: Promise<Record<string
                 <div className="mb-2 text-[12px] text-ink-soft">
                   ⏱ {d.prepMinutes} min{d.description ? ` · ${d.description}` : ''}
                 </div>
+                {d.status === 'discovery' && (
+                  <div className="mb-2 text-[12px] font-semibold text-terracotta-dark">
+                    {(() => {
+                      const st = states.get(d.id);
+                      return st?.firstEatenOn
+                        ? `Goûté le ${formatShortDate(st.firstEatenOn)}, ${st.keepCount} sur ${family.length} veulent le garder`
+                        : 'Pas encore goûté';
+                    })()}
+                  </div>
+                )}
                 {d.needsReview && (
                   <div className="mb-2 rounded-xl bg-terracotta/10 px-2 py-1 text-[12px] font-semibold text-terracotta-dark">
                     ⚠️ À vérifier par un parent (catégorie casher, temps) avant d’être proposé

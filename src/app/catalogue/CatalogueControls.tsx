@@ -14,7 +14,9 @@ import {
 import { DISH_TAGS, type KosherCategory, type Opinion } from '@/domain/types';
 import { PhotoPicker } from './PhotoPicker';
 
-export function AddDishes({ isBoss }: { isBoss: boolean }) {
+export function AddDishes({ isBoss, status }: { isBoss: boolean; status: 'classic' | 'discovery' }) {
+  // Kids always propose discoveries; parents add to whichever tab they are on.
+  const addsClassics = isBoss && status === 'classic';
   const [text, setText] = useState('');
   const [result, setResult] = useState<AddDishesResult | null>(null);
   const [pending, start] = useTransition();
@@ -25,7 +27,7 @@ export function AddDishes({ isBoss }: { isBoss: boolean }) {
         e.preventDefault();
         if (!text.trim()) return;
         start(async () => {
-          setResult(await addDishesAction(text, isBoss ? 'classic' : 'discovery'));
+          setResult(await addDishesAction(text, addsClassics ? 'classic' : 'discovery'));
           setText('');
         });
       }}
@@ -33,12 +35,12 @@ export function AddDishes({ isBoss }: { isBoss: boolean }) {
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
-        rows={isBoss ? 4 : 2}
+        rows={addsClassics ? 4 : 2}
         placeholder={isBoss ? 'Colle une liste de plats (un par ligne)\nSpaghetti bolognaise\nTacos\nQuiche lorraine…' : 'Un plat que tu aimerais goûter…'}
         className="w-full rounded-2xl border border-ink/10 bg-white px-4 py-3 text-[15px] outline-none focus:border-terracotta"
       />
       <button disabled={pending} className="w-full rounded-2xl bg-ink py-3 font-bold text-cream disabled:opacity-60">
-        {pending ? 'Le chef prépare les fiches… ✨' : isBoss ? 'Ajouter à nos classiques' : 'Proposer ce plat'}
+        {pending ? 'Le chef prépare les fiches… ✨' : addsClassics ? 'Ajouter à nos classiques' : status === 'discovery' ? 'Ajouter aux découvertes' : 'Proposer ce plat'}
       </button>
       {result && (
         <div className="rounded-2xl bg-white p-3 text-[14px] shadow-sm">
@@ -83,7 +85,8 @@ export function OpinionButtons({ dishId, mine }: { dishId: string; mine: Opinion
   const [value, setValue] = useOptimistic(mine);
   const [, start] = useTransition();
   return (
-    <div className="flex gap-1.5">
+    <div className="flex items-center gap-1.5">
+      <span className="text-[12px] font-semibold text-ink-soft">Ton goût :</span>
       {OPINIONS.map((o) => (
         <button
           key={o.value}

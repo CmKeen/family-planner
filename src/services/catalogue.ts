@@ -194,6 +194,22 @@ export async function getDiscoveryFeedback(db: Db, dishId: string): Promise<{ me
   return rows.map((r) => ({ memberId: r.memberId, keep: r.keep }));
 }
 
+/** Per discovery: when it was first eaten and how many members want to keep it. */
+export async function getDiscoveryStates(
+  db: Db,
+): Promise<Map<string, { firstEatenOn: string | null; keepCount: number; answered: number }>> {
+  const [rows, feedback] = await Promise.all([
+    db.select({ id: dishes.id, firstEatenOn: dishes.firstEatenOn }).from(dishes).where(eq(dishes.status, 'discovery')),
+    db.select().from(discoveryFeedback),
+  ]);
+  return new Map(
+    rows.map((d) => {
+      const mine = feedback.filter((f) => f.dishId === d.id);
+      return [d.id, { firstEatenOn: d.firstEatenOn, keepCount: mine.filter((f) => f.keep).length, answered: mine.length }];
+    }),
+  );
+}
+
 /** "Refaire la fiche": asks the AI to describe an existing dish again (keeps its name) and finds a new photo. */
 export async function reenrichDish(db: Db, ai: Ai, dishId: string, photos: PhotoFinder = findPhoto): Promise<Dish> {
   const [current] = await db.select().from(dishes).where(eq(dishes.id, dishId));

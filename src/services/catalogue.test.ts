@@ -5,10 +5,12 @@ import type { Db } from '@/db/client';
 import { dishes, meals, weeks } from '@/db/schema';
 import type { Ai, DishEnrichment } from '@/ai';
 import { createMember } from './identity';
+import { seedCatalog, seedFamily } from './fixtures';
 import {
   addAiDiscoveries,
   addDishesByName,
   getDiscoveryFeedback,
+  getDiscoveryStates,
   KosherError,
   loadCatalog,
   setDiscoveryFeedback,
@@ -207,5 +209,23 @@ describe('manual edits', () => {
   it('refuses a name already used by another dish, with a clear message', async () => {
     const { added } = await addDishesByName(db, fakeAi(), ['Tacos', 'Soupe'], { status: 'classic', createdBy: memberId }, photo);
     await expect(updateDish(db, added[1].id, { name: 'tacos' })).rejects.toThrow('Un plat porte déjà ce nom');
+  });
+});
+
+describe('getDiscoveryStates', () => {
+  it('getDiscoveryStates counts keep answers per discovery', async () => {
+    const fresh = await createTestDb();
+    const fam = await seedFamily(fresh);
+    const [a, b] = await seedCatalog(fresh, [
+      ['Bao', 'meat', [], 30, 'discovery'],
+      ['Poke', 'parve', [], 20, 'discovery'],
+    ]);
+    await fresh.update(dishes).set({ firstEatenOn: '2026-12-08' }).where(eq(dishes.id, a.id));
+    await setDiscoveryFeedback(fresh, a.id, fam.mum.id, true);
+    await setDiscoveryFeedback(fresh, a.id, fam.kid1.id, true);
+    await setDiscoveryFeedback(fresh, a.id, fam.kid2.id, false);
+    const states = await getDiscoveryStates(fresh);
+    expect(states.get(a.id)).toEqual({ firstEatenOn: '2026-12-08', keepCount: 2, answered: 3 });
+    expect(states.get(b.id)).toEqual({ firstEatenOn: null, keepCount: 0, answered: 0 });
   });
 });
